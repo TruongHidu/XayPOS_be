@@ -33,6 +33,19 @@ spring:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
+  # SMTP for sign-up codes; used only when app.mail.enabled=true. Production: Gmail with an App Password.
+  # Local Mailpit (compose.yaml): MAIL_HOST=localhost MAIL_PORT=1025 MAIL_SMTP_AUTH=false MAIL_STARTTLS=false.
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
 server:
   port: 8080
@@ -75,6 +88,10 @@ app:
     subscription-purchase-activation:
       enabled: ${SUBSCRIPTION_PURCHASE_ACTIVATION_ENABLED:true}
       fixed-delay: ${SUBSCRIPTION_PURCHASE_ACTIVATION_FIXED_DELAY:PT10S}
+    pending-registration-cleanup:
+      enabled: ${PENDING_REGISTRATION_CLEANUP_ENABLED:true}
+      fixed-delay: PT1H
+      initial-delay: PT5M
   bootstrap:
     super-admin:
       enabled: ${SUPER_ADMIN_BOOTSTRAP_ENABLED:false}
@@ -137,6 +154,27 @@ app:
       refresh:
         limit: ${AUTH_REFRESH_RATE_LIMIT:60}
         window: ${AUTH_REFRESH_RATE_WINDOW:1m}
+      registration-verify:
+        limit: 30
+        window: 10m
+      registration-resend:
+        limit: 10
+        window: 1h
+    # Sign-up confirmed by a 6-digit e-mail code (docs/auth-email-verification.md). Off: the first request creates
+    # the restaurant and logs in, as before. The prod profile turns it on.
+    email-verification:
+      enabled: ${EMAIL_VERIFICATION_ENABLED:false}
+      code-ttl: 10m
+      registration-ttl: 24h
+      max-attempts: 5
+      resend-cooldown: 60s
+      max-sends: 5
+  mail:
+    # false: codes are written to the log (never in the prod profile, which then refuses to start).
+    enabled: ${MAIL_ENABLED:false}
+    from: ${MAIL_FROM:}
+    from-name: ${MAIL_FROM_NAME:Xây POS}
+    app-url: ${PUBLIC_MENU_BASE_URL:http://localhost:3000}
   jwt:
     # Short-lived: web and mobile renew it silently with the refresh token.
     access-token-ttl: ${JWT_ACCESS_TTL:15m}

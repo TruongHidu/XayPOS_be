@@ -183,7 +183,8 @@ changes revoke refresh tokens. Existing users need refresh/login to receive newl
 
 Base URL: `http://localhost:8080/api/v1/auth`
 
-- `POST /register-restaurant`: tạo nhà hàng và tài khoản OWNER.
+- `POST /register-restaurant`: tạo nhà hàng và tài khoản OWNER (`201`), hoặc khi bật xác minh email thì gửi mã 6 số và trả `202`.
+- `POST /registrations/{registrationId}/verify`, `/resend`: nhập mã email để hoàn tất đăng ký / gửi lại mã.
 - `POST /login`: đăng nhập, trả access token và refresh token.
 - `POST /refresh`: đổi refresh token lấy cặp token mới.
 - `POST /logout`: thu hồi refresh token hiện tại (Bearer token).
@@ -193,6 +194,8 @@ Login, register và refresh có giới hạn tần suất theo IP; sai mật kh�
 (`429 TOO_MANY_REQUESTS` / `429 LOGIN_TEMPORARILY_LOCKED`, kèm `Retry-After`). Xem [docs/auth-rate-limit.md](docs/auth-rate-limit.md).
 Đăng ký cần token Cloudflare Turnstile trong header `X-Captcha-Token` khi `CAPTCHA_ENABLED=true` (mặc định ở prod).
 Xem [docs/auth-captcha.md](docs/auth-captcha.md).
+Khi `EMAIL_VERIFICATION_ENABLED=true` (mặc định ở prod), tài khoản chỉ được tạo sau khi nhập đúng mã 6 số gửi qua email
+(Gmail SMTP). Xem [docs/auth-email-verification.md](docs/auth-email-verification.md).
 
 Ví dụ đăng ký:
 

@@ -52,6 +52,8 @@ public class SecurityConfig {
                 .requestMatchers(PublicMenuRequests.GET_ENDPOINTS).permitAll()
                 .requestMatchers(PublicQrOrderRequests.ENDPOINTS).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register-restaurant", "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
+                // Possession of the registration id and the e-mailed code is the proof; see PendingRegistrationService.
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/registrations/*/verify", "/api/v1/auth/registrations/*/resend").permitAll()
                 // Logout proves possession of the refresh token itself (cookie or body); see AuthController.
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/packages", "/api/v1/packages/**").permitAll()

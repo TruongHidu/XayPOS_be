@@ -45,17 +45,21 @@ UC01 ..> UC02 : <<extend>>\n(tự đăng nhập sau đăng ký)
 | **Actor chính** | Khách vãng lai |
 | **Mô tả** | Người dùng mới tạo một nhà hàng (tenant) cùng tài khoản Chủ nhà hàng để bắt đầu sử dụng hệ thống. |
 | **Tiền điều kiện** | Chưa đăng nhập. |
-| **Hậu điều kiện** | Tạo nhà hàng trạng thái `ACTIVE`, tài khoản `OWNER` gắn với nhà hàng; trả về access token + refresh token (người dùng được đăng nhập ngay). Nhà hàng **chưa có gói dịch vụ** – phải mua gói (UC13) mới dùng được các chức năng nghiệp vụ. |
+| **Hậu điều kiện** | Sau khi email được xác minh bằng mã 6 số: tạo nhà hàng trạng thái `ACTIVE`, tài khoản `OWNER` gắn với nhà hàng; trả về access token + refresh token (người dùng được đăng nhập ngay). Nhà hàng **chưa có gói dịch vụ** – phải mua gói (UC13) mới dùng được các chức năng nghiệp vụ. |
 | **Kích hoạt** | Người dùng chọn “Đăng ký” trên trang chủ. |
 
-**Luồng chính**
+**Luồng chính** (xác minh email bật — mặc định ở prod)
 1. Hệ thống hiển thị form đăng ký.
 2. Người dùng nhập: mã nhà hàng (2–50 ký tự), tên nhà hàng, tên pháp lý, số điện thoại, địa chỉ, múi giờ, đơn vị tiền tệ (3 ký tự, ví dụ VND), họ tên chủ, email chủ, SĐT chủ, mật khẩu (≥ 8 ký tự).
 3. Người dùng hoàn tất bước xác minh CAPTCHA (thường tự động) và nhấn “Đăng ký”.
-4. Hệ thống kiểm tra dữ liệu hợp lệ, múi giờ hợp lệ, mã nhà hàng và email chưa tồn tại.
-5. Hệ thống mã hoá mật khẩu, tạo nhà hàng, tạo tài khoản OWNER trong cùng một giao dịch.
-6. Hệ thống phát hành access token (JWT) và refresh token (cookie httpOnly), ghi nhật ký.
-7. Hệ thống chuyển người dùng tới màn hình chọn gói dịch vụ (onboarding).
+4. Hệ thống kiểm tra dữ liệu hợp lệ, múi giờ hợp lệ, mã nhà hàng chưa tồn tại. Hệ thống **không** cho biết email đã tồn tại hay chưa.
+5. Hệ thống mã hoá mật khẩu, lưu lượt đăng ký chờ xác minh (chưa tạo nhà hàng) và gửi mã 6 số tới email; trả về `202` cùng mã lượt đăng ký.
+6. Người dùng nhập mã nhận được trong email.
+7. Hệ thống kiểm tra mã, tạo nhà hàng và tài khoản OWNER trong cùng một giao dịch.
+8. Hệ thống phát hành access token (JWT) và refresh token (cookie httpOnly), ghi nhật ký.
+9. Hệ thống chuyển người dùng tới màn hình chọn gói dịch vụ (onboarding).
+
+Khi tắt xác minh email (`EMAIL_VERIFICATION_ENABLED=false`, dùng khi phát triển), bước 5–7 gộp lại: hệ thống tạo nhà hàng ngay ở bước 4 và trả `201` kèm token như trước.
 
 **Luồng thay thế / ngoại lệ**
 - 3a. Cùng một IP gửi quá nhiều yêu cầu đăng ký (mặc định 10 lần/giờ, tính cả yêu cầu lỗi) → `429 TOO_MANY_REQUESTS` kèm `Retry-After`; hệ thống không kiểm tra dữ liệu, không truy cập CSDL.
@@ -63,11 +67,17 @@ UC01 ..> UC02 : <<extend>>\n(tự đăng nhập sau đăng ký)
 - 4a. Thiếu trường bắt buộc / sai định dạng email → `400 VALIDATION_ERROR`, đánh dấu trường lỗi.
 - 4b. Múi giờ không hợp lệ → `400 INVALID_TIMEZONE`.
 - 4c. Mã nhà hàng đã tồn tại → `409 RESTAURANT_CODE_EXISTS`, yêu cầu chọn mã khác.
-- 4d. Email đã được dùng → `409 EMAIL_EXISTS`.
+- 4d. Email đã có tài khoản → hệ thống vẫn phản hồi `202` giống hệt bước 5 nhưng không gửi mã, mà gửi email báo “email này đã có tài khoản, hãy đăng nhập”. Mọi mã nhập ở bước 6 đều sai. (Khi tắt xác minh email: `409 EMAIL_EXISTS`.)
+- 6a. Mã sai → `400 REGISTRATION_CODE_INVALID`. Sai 5 lần → `400 REGISTRATION_CODE_LOCKED`, phải gửi lại mã.
+- 6b. Mã quá 10 phút → `400 REGISTRATION_CODE_EXPIRED`, người dùng bấm “Gửi lại mã”.
+- 6c. Gửi lại mã: phải cách lần trước 60 giây (`429 REGISTRATION_RESEND_TOO_SOON` kèm `Retry-After`), tối đa 5 email cho một lượt (`429 REGISTRATION_RESEND_LIMIT`). Mã mới thay thế mã cũ.
+- 6d. Lượt đăng ký quá 24 giờ hoặc đã hoàn tất → `404 REGISTRATION_NOT_FOUND`, người dùng đăng ký lại.
+- 7a. Trong lúc chờ, email hoặc mã nhà hàng đã bị lượt đăng ký khác dùng → `409 EMAIL_EXISTS` / `409 RESTAURANT_CODE_EXISTS`.
 
 **Quy tắc nghiệp vụ**
 - BR01-1: Email là duy nhất trên toàn hệ thống (dùng để đăng nhập).
 - BR01-2: Đăng ký không tự tạo gói dùng thử; trạng thái nhà hàng và trạng thái gói là độc lập.
+- BR01-3: Tài khoản chủ quán chỉ được tạo sau khi chứng minh sở hữu email. Mã chỉ mở được đúng lượt đăng ký đã sinh ra nó, nên người khác đăng ký trùng email không chiếm được tài khoản.
 
 ---
 

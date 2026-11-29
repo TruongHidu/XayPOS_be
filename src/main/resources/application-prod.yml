@@ -23,3 +23,9 @@ app:
   # On by default in production: startup fails until TURNSTILE_SECRET_KEY is set.
   captcha:
     enabled: ${CAPTCHA_ENABLED:true}
+  # Sign-ups are confirmed by an e-mail code; startup fails until MAIL_FROM (and Gmail credentials) are set.
+  auth:
+    email-verification:
+      enabled: ${EMAIL_VERIFICATION_ENABLED:true}
+  mail:
+    enabled: ${MAIL_ENABLED:true}

@@ -18,5 +18,14 @@ services:
       timeout: 5s
       retries: 10
 
+  # Catches every mail the backend sends while developing: inbox at http://localhost:8025.
+  # Start it with "docker compose up -d mailpit", then run the backend with
+  # MAIL_ENABLED=true MAIL_HOST=localhost MAIL_PORT=1025 MAIL_SMTP_AUTH=false MAIL_STARTTLS=false MAIL_FROM=no-reply@xaypos.local
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
 volumes:
   pos_saas_postgres_data:

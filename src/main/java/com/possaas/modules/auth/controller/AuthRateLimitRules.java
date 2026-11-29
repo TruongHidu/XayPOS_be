@@ -16,6 +16,8 @@ public class AuthRateLimitRules implements RequestRateLimitRules {
     static final String LOGIN = "/api/v1/auth/login";
     static final String REGISTER = "/api/v1/auth/register-restaurant";
     static final String REFRESH = "/api/v1/auth/refresh";
+    static final String REGISTRATION_VERIFY = "/api/v1/auth/registrations/{registrationId}/verify";
+    static final String REGISTRATION_RESEND = "/api/v1/auth/registrations/{registrationId}/resend";
 
     private final List<RequestRateLimitRule> rules;
 
@@ -24,7 +26,11 @@ public class AuthRateLimitRules implements RequestRateLimitRules {
         this.rules = List.of(
             new RequestRateLimitRule(HttpMethod.POST, LOGIN, properties.getLogin().toPolicy("auth.login")),
             new RequestRateLimitRule(HttpMethod.POST, REGISTER, properties.getRegister().toPolicy("auth.register")),
-            new RequestRateLimitRule(HttpMethod.POST, REFRESH, properties.getRefresh().toPolicy("auth.refresh"))
+            new RequestRateLimitRule(HttpMethod.POST, REFRESH, properties.getRefresh().toPolicy("auth.refresh")),
+            new RequestRateLimitRule(HttpMethod.POST, REGISTRATION_VERIFY,
+                properties.getRegistrationVerify().toPolicy("auth.registration-verify")),
+            new RequestRateLimitRule(HttpMethod.POST, REGISTRATION_RESEND,
+                properties.getRegistrationResend().toPolicy("auth.registration-resend"))
         );
     }
 

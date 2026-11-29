@@ -4,13 +4,16 @@ import com.possaas.common.exception.BusinessException;
 import com.possaas.common.security.CurrentUser;
 import com.possaas.modules.auth.dto.*;
 import com.possaas.modules.auth.service.AuthenticationService;
-import com.possaas.modules.restaurant.service.RestaurantRegistrationService;
+import com.possaas.modules.auth.service.PendingRegistrationService;
+import com.possaas.modules.auth.service.signup.RestaurantSignupFlow;
+import com.possaas.modules.auth.service.signup.SignupOutcome;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -24,15 +27,38 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
 public class AuthController {
-    private final RestaurantRegistrationService registrationService;
+    private final RestaurantSignupFlow signupFlow;
+    private final PendingRegistrationService pendingRegistrations;
     private final AuthenticationService authenticationService;
     private final AuthTokenTransport transport;
 
+    /**
+     * 201 with tokens when e-mail verification is off; 202 with a registration id when a code was mailed. The 202
+     * answer is the same whether or not the e-mail already has an account.
+     */
     @PostMapping("/register-restaurant")
-    ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRestaurantRequest request, HttpServletRequest http,
+    ResponseEntity<?> register(@Valid @RequestBody RegisterRestaurantRequest request, HttpServletRequest http,
             HttpServletResponse response) {
-        AuthResponse issued = registrationService.register(request, http.getRemoteAddr());
+        return switch (signupFlow.start(request, http.getRemoteAddr())) {
+            case SignupOutcome.Registered registered ->
+                ResponseEntity.status(HttpStatus.CREATED).body(transport.deliver(registered.auth(), http, response));
+            case SignupOutcome.VerificationPending pending ->
+                ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(pending.pending());
+        };
+    }
+
+    /** Confirms the e-mail code, creates the restaurant and logs the owner in (token transport as for login). */
+    @PostMapping("/registrations/{registrationId}/verify")
+    ResponseEntity<AuthResponse> verifyRegistration(@PathVariable UUID registrationId,
+            @Valid @RequestBody VerifyRegistrationRequest request, HttpServletRequest http, HttpServletResponse response) {
+        AuthResponse issued = pendingRegistrations.verify(registrationId, request.code(), http.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(transport.deliver(issued, http, response));
+    }
+
+    @PostMapping("/registrations/{registrationId}/resend")
+    ResponseEntity<RegistrationPendingResponse> resendRegistrationCode(@PathVariable UUID registrationId) {
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
+            .body(pendingRegistrations.resend(registrationId));
     }
 
     @PostMapping("/login")

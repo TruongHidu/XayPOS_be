@@ -55,7 +55,9 @@ openssl rand -base64 48   # dán vào JWT_SECRET
 nano .env
 ```
 
-Các biến bắt buộc: `DOMAIN`, `POSTGRES_*`, `JWT_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`. Ở lần chạy đầu, đặt `SUPER_ADMIN_BOOTSTRAP_ENABLED=true` và điền email, mật khẩu cho tài khoản super admin.
+Các biến bắt buộc: `DOMAIN`, `POSTGRES_*`, `JWT_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`. Ở lần chạy đầu, đặt `SUPER_ADMIN_BOOTSTRAP_ENABLED=true` và điền email, mật khẩu cho tài khoản super admin.
+
+Ba biến `MAIL_*` dùng để gửi mã xác minh email khi đăng ký, qua Gmail: bật Xác minh 2 bước cho tài khoản Google, tạo **Mật khẩu ứng dụng** tại https://myaccount.google.com/apppasswords, rồi điền `MAIL_USERNAME` = `MAIL_FROM` = địa chỉ Gmail, `MAIL_PASSWORD` = mật khẩu ứng dụng (bỏ dấu cách). Prod bật xác minh email mặc định, nên thiếu `MAIL_FROM` thì backend không khởi động. Lần đầu bật tính năng này, làm theo mục “Thứ tự deploy lần đầu” trong [auth-email-verification.md](auth-email-verification.md).
 
 Hai key Turnstile dùng cho CAPTCHA ở trang đăng ký. Lấy ở Cloudflare Dashboard → **Turnstile** → **Add widget**: hostname là `DOMAIN`, mode **Managed**. Prod bật CAPTCHA mặc định, nên thiếu `TURNSTILE_SECRET_KEY` thì backend không khởi động. Xem [auth-captcha.md](auth-captcha.md).
 
@@ -138,6 +140,8 @@ Heap JVM được giới hạn ở 75% `BACKEND_MEM_LIMIT`. Khi chạy thử, ba
 | Đăng ký luôn báo `CAPTCHA_REQUIRED` | Web được build khi chưa có `TURNSTILE_SITE_KEY`: build lại image `web` |
 | Đăng ký luôn báo `CAPTCHA_INVALID` | Site key và secret key không cùng một widget, hoặc hostname của widget khác `DOMAIN` |
 | Đăng ký báo `CAPTCHA_UNAVAILABLE` | VPS không gọi được `challenges.cloudflare.com`, hoặc secret sai (xem log `ERROR` của backend) |
+| Backend không khởi động, log nhắc `MAIL_FROM` | Điền `MAIL_*` vào `deploy/.env`, hoặc tạm đặt `EMAIL_VERIFICATION_ENABLED=false` |
+| Đăng ký xong không nhận được mã | Xem log backend `Sign-up mail could not be sent`: sai mật khẩu ứng dụng Gmail, hoặc VPS chặn cổng 587 (`nc -vz smtp.gmail.com 587`). Kiểm tra cả thư mục Spam |
 
 ## Ghi chú kỹ thuật
 
