@@ -62,8 +62,10 @@ class FlywayCleanMigrationIntegrationTest {
 
             flyway.migrate();
 
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("49");
-            assertThat(countTables(schema)).isEqualTo(47);
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("50");
+            assertThat(countTables(schema)).isEqualTo(48);
+            assertThat(tableExists(schema, "pending_registrations")).isTrue();
+            assertThat(indexExists(schema, "idx_pending_registrations_expires_at")).isTrue();
             assertThat(tableExists(schema, "restaurant_admin_notes")).isTrue();
             for (String column : new String[] {"transfer_bank_bin", "transfer_account_number", "transfer_account_name"})
                 assertThat(columnExists(schema, "restaurants", column)).as(column).isTrue();
