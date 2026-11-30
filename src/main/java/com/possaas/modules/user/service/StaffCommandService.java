@@ -4,6 +4,7 @@ import com.possaas.common.exception.*;
 import com.possaas.modules.audit.service.AuditService;
 import com.possaas.modules.authorization.repository.UserPermissionRepository;
 import com.possaas.modules.subscription.application.port.CurrentEntitlementQuery;
+import com.possaas.modules.user.application.port.PendingUserDeletionChecker;
 import com.possaas.modules.user.application.port.UserSessionRevoker;
 import com.possaas.modules.user.dto.*;
 import com.possaas.modules.user.entity.User;
@@ -27,6 +28,7 @@ public class StaffCommandService {
     private final UserPermissionRepository overrides;
     private final PasswordEncoder passwords;
     private final UserSessionRevoker sessions;
+    private final PendingUserDeletionChecker pendingDeletions;
     private final AuditService audit;
 
     @Transactional
@@ -87,7 +89,12 @@ public class StaffCommandService {
         if (!request.active() && (request.reason() == null || request.reason().isBlank()))
             throw new BusinessException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "A reason is required to disable staff");
         if (user.isActive() == request.active()) return StaffResponse.from(user, role);
-        if (request.active()) capacity.requireCapacity(entitlements.getForRestaurant(actor.restaurantId()), users.countActiveStaff(actor.restaurantId()));
+        if (request.active()) {
+            if (pendingDeletions.hasPendingDeletion(id)) {
+                throw new ConflictException("ACCOUNT_DELETION_PENDING", "Staff account has a pending self-deletion request and cannot be re-enabled");
+            }
+            capacity.requireCapacity(entitlements.getForRestaurant(actor.restaurantId()), users.countActiveStaff(actor.restaurantId()));
+        }
         boolean before = user.isActive(); user.setActive(request.active()); users.saveAndFlush(user);
         if (!request.active()) sessions.revokeAllActiveForUser(id);
         Map<String,Object> after = new LinkedHashMap<>(); after.put("active", request.active());

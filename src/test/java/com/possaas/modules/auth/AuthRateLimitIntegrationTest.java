@@ -122,6 +122,23 @@ class AuthRateLimitIntegrationTest {
             .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
     }
 
+    @Test void accountDeletionCancelLocksAccountAfterRepeatedWrongPasswordsWithoutLeakingStatus() throws Exception {
+        String email = registerOwner();
+        cancelDeletion(nextAddress(), email, "wrong-password-1").andExpect(status().isUnauthorized());
+        cancelDeletion(nextAddress(), email, "wrong-password-2").andExpect(status().isUnauthorized());
+
+        cancelDeletion(nextAddress(), email, PASSWORD)
+            .andExpect(status().isTooManyRequests())
+            .andExpect(jsonPath("$.code").value("LOGIN_TEMPORARILY_LOCKED"))
+            .andExpect(header().exists("Retry-After"));
+    }
+
+    private ResultActions cancelDeletion(String address, String email, String password) throws Exception {
+        return mvc.perform(post("/api/v1/auth/account-deletion/cancel").with(from(address))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"));
+    }
+
     private String registerOwner() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         String email = "rate-limit-" + suffix + "@example.com";

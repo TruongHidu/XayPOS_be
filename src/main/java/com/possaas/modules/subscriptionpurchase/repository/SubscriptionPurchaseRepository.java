@@ -50,6 +50,8 @@ public interface SubscriptionPurchaseRepository extends JpaRepository<Subscripti
     @Query(value = "select count(*) from subscription_payment_events where restaurant_id=:tenant and state='REVIEW_REQUIRED'", nativeQuery = true)
     long countPaymentReviews(@Param("tenant") UUID tenant);
 
+    long countByRestaurantIdAndStatus(UUID restaurantId, com.possaas.modules.subscriptionpurchase.entity.PurchaseStatus status);
+
     /** Unmanaged routing read: lets callers prepare payment instructions before taking any lock. */
     Optional<PaymentTerms> findTermsByIdAndRestaurantId(UUID id, UUID restaurantId);
 

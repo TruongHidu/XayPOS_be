@@ -127,7 +127,7 @@ public class RestaurantRegistrationService {
     }
 
     private void ensureCodeFree(String restaurantCode) {
-        if (restaurantRepository.existsByCode(restaurantCode)) {
+        if (restaurantRepository.existsByCodeAndDeletedAtIsNull(restaurantCode)) {
             throw new ConflictException("RESTAURANT_CODE_EXISTS", "Restaurant code already exists");
         }
     }

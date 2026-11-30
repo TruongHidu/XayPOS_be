@@ -39,4 +39,8 @@ public interface ItemRepository extends JpaRepository<Item, UUID>, JpaSpecificat
             @Param("ingredientIds") Collection<UUID> ingredientIds);
 
     boolean existsByRestaurantIdAndGroupIdAndDeletedAtIsNull(UUID restaurantId, UUID groupId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Item i set i.imageUrl = null where i.restaurantId = :restaurantId and i.imageUrl is not null")
+    int clearImageUrlsByRestaurantId(@Param("restaurantId") UUID restaurantId);
 }

@@ -28,6 +28,9 @@ public class AuthRateLimitProperties {
     private Rule registrationVerify = new Rule(30, Duration.ofMinutes(10));
     /** Each resend mails someone: kept low against mailbox flooding. */
     private Rule registrationResend = new Rule(10, Duration.ofHours(1));
+    /** Account deletion confirmation & cancellation check passwords; keep tight per address. */
+    private Rule accountDeletionRequest = new Rule(10, Duration.ofHours(1));
+    private Rule accountDeletionCancel = new Rule(15, Duration.ofMinutes(15));
 
     @Getter
     @Setter

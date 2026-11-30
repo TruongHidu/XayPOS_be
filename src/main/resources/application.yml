@@ -92,6 +92,11 @@ app:
       enabled: ${PENDING_REGISTRATION_CLEANUP_ENABLED:true}
       fixed-delay: PT1H
       initial-delay: PT5M
+    account-deletion-purge:
+      enabled: ${ACCOUNT_DELETION_PURGE_ENABLED:true}
+      fixed-delay: ${ACCOUNT_DELETION_PURGE_FIXED_DELAY:PT15M}
+      initial-delay: ${ACCOUNT_DELETION_PURGE_INITIAL_DELAY:PT2M}
+      batch-size: ${ACCOUNT_DELETION_PURGE_BATCH_SIZE:50}
   bootstrap:
     super-admin:
       enabled: ${SUPER_ADMIN_BOOTSTRAP_ENABLED:false}
@@ -160,6 +165,14 @@ app:
       registration-resend:
         limit: 10
         window: 1h
+      account-deletion-request:
+        limit: ${AUTH_ACCOUNT_DELETION_REQUEST_LIMIT:10}
+        window: ${AUTH_ACCOUNT_DELETION_REQUEST_WINDOW:1h}
+      account-deletion-cancel:
+        limit: ${AUTH_ACCOUNT_DELETION_CANCEL_LIMIT:15}
+        window: ${AUTH_ACCOUNT_DELETION_CANCEL_WINDOW:15m}
+    account-deletion:
+      grace-period: ${ACCOUNT_DELETION_GRACE_PERIOD:P30D}
     # Sign-up confirmed by a 6-digit e-mail code (docs/auth-email-verification.md). Off: the first request creates
     # the restaurant and logs in, as before. The prod profile turns it on.
     email-verification:

@@ -22,7 +22,8 @@ public class UserAccountStatusFilter extends OncePerRequestFilter {
         String path = request.getServletPath();
         if ("/error".equals(path)) return true;
         if ("POST".equals(request.getMethod())) return path.equals("/api/v1/auth/login")
-            || path.equals("/api/v1/auth/refresh") || path.equals("/api/v1/auth/register-restaurant");
+            || path.equals("/api/v1/auth/refresh") || path.equals("/api/v1/auth/register-restaurant")
+            || path.equals("/api/v1/auth/account-deletion/cancel");
         return "GET".equals(request.getMethod()) && (path.equals("/api/v1/packages") || path.startsWith("/api/v1/packages/"));
     }
 

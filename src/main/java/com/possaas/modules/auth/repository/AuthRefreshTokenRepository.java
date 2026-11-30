@@ -32,4 +32,19 @@ public interface AuthRefreshTokenRepository extends JpaRepository<AuthRefreshTok
         @Param("restaurantId") UUID restaurantId,
         @Param("now") Instant now
     );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from AuthRefreshToken t where t.userId = :userId")
+    int deleteByUserId(@Param("userId") UUID userId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        delete from auth_refresh_tokens token
+        where exists (
+            select 1 from users app_user
+            where app_user.id = token.user_id
+              and app_user.restaurant_id = :restaurantId
+        )
+        """, nativeQuery = true)
+    int deleteByRestaurantId(@Param("restaurantId") UUID restaurantId);
 }

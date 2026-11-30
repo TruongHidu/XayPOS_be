@@ -71,6 +71,18 @@ public interface RestaurantSubscriptionRepository extends
         """)
     Optional<RestaurantSubscription> findActiveForUpdate(@Param("restaurantId") UUID restaurantId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select s from RestaurantSubscription s
+        where s.restaurantId = :restaurantId
+          and s.status in (
+              com.possaas.modules.subscription.entity.SubscriptionStatus.ACTIVE,
+              com.possaas.modules.subscription.entity.SubscriptionStatus.PENDING
+          )
+        order by s.id
+        """)
+    List<RestaurantSubscription> findAllActiveOrPendingForUpdate(@Param("restaurantId") UUID restaurantId);
+
     @Query(
         value = """
             select *

@@ -18,6 +18,8 @@ public class AuthRateLimitRules implements RequestRateLimitRules {
     static final String REFRESH = "/api/v1/auth/refresh";
     static final String REGISTRATION_VERIFY = "/api/v1/auth/registrations/{registrationId}/verify";
     static final String REGISTRATION_RESEND = "/api/v1/auth/registrations/{registrationId}/resend";
+    static final String ACCOUNT_DELETION_REQUEST = "/api/v1/auth/me/deletion-request";
+    static final String ACCOUNT_DELETION_CANCEL = "/api/v1/auth/account-deletion/cancel";
 
     private final List<RequestRateLimitRule> rules;
 
@@ -30,7 +32,11 @@ public class AuthRateLimitRules implements RequestRateLimitRules {
             new RequestRateLimitRule(HttpMethod.POST, REGISTRATION_VERIFY,
                 properties.getRegistrationVerify().toPolicy("auth.registration-verify")),
             new RequestRateLimitRule(HttpMethod.POST, REGISTRATION_RESEND,
-                properties.getRegistrationResend().toPolicy("auth.registration-resend"))
+                properties.getRegistrationResend().toPolicy("auth.registration-resend")),
+            new RequestRateLimitRule(HttpMethod.POST, ACCOUNT_DELETION_REQUEST,
+                properties.getAccountDeletionRequest().toPolicy("auth.account-deletion-request")),
+            new RequestRateLimitRule(HttpMethod.POST, ACCOUNT_DELETION_CANCEL,
+                properties.getAccountDeletionCancel().toPolicy("auth.account-deletion-cancel"))
         );
     }
 

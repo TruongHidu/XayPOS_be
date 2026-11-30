@@ -20,4 +20,8 @@ public interface PendingRegistrationRepository extends JpaRepository<PendingRegi
     @Modifying
     @Query("delete from PendingRegistration p where p.expiresAt < :now or p.completedAt < :completedBefore")
     int deleteStale(@Param("now") Instant now, @Param("completedBefore") Instant completedBefore);
+
+    @Modifying
+    @Query("delete from PendingRegistration p where p.email = :email")
+    int deleteByEmail(@Param("email") String email);
 }

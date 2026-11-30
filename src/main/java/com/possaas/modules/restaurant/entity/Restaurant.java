@@ -19,7 +19,7 @@ import org.hibernate.type.SqlTypes;
 public class Restaurant extends BaseAuditable {
     @Id @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
-    @Column(nullable = false, unique = true, length = 50) private String code;
+    @Column(nullable = false, length = 50) private String code;
     @Column(nullable = false, length = 150) private String name;
     @Column(name = "legal_name", length = 200) private String legalName;
     @Column(length = 30) private String phone;

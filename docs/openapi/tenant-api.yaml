@@ -2224,6 +2224,67 @@ paths:
         "403": {"description":"FORBIDDEN, SUBSCRIPTION_NOT_ACTIVE or FEATURE_NOT_ENTITLED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "404": {"description":"MENU_ITEM_NOT_FOUND, RECIPE_NOT_FOUND or INGREDIENT_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "409": {"description":"RECIPE_NOT_ACTIVE, SAME_RECIPE_VERSION_NOT_ALLOWED, INGREDIENT_INACTIVE, DUPLICATE_RECIPE_INGREDIENT or CONCURRENT_RECIPE_UPDATE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+  "/api/v1/auth/me/deletion-preview":
+    get:
+      tags: ["Account Deletion"]
+      operationId: "previewAccountDeletion"
+      description: "Self-service account deletion impact preview for any authenticated restaurant user (OWNER or staff). No RBAC permission required; SUPER_ADMIN is rejected with 403 SUPER_ADMIN_DELETION_NOT_ALLOWED. Sole OWNER resolves to RESTAURANT_AND_ALL_USERS; staff or non-sole owners resolve to USER_ONLY."
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: "Grace-period and tenant impact summary"
+          headers: {Cache-Control: {schema: {type: "string", example: "no-store"}}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccountDeletionPreview"}
+        "401": {"description":"UNAUTHORIZED or ACCOUNT_INACTIVE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "403": {"description":"SUPER_ADMIN_DELETION_NOT_ALLOWED or RESTAURANT_INACTIVE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+  "/api/v1/auth/me/deletion-request":
+    post:
+      tags: ["Account Deletion"]
+      operationId: "requestAccountDeletion"
+      description: "Schedules self-service account deletion with a 30-day grace period (configurable). Immediately suspends access, revokes refresh tokens, and clears the HttpOnly refresh cookie for X-Auth-Transport: cookie callers. Sole OWNER must set confirmRestaurantDeletion=true; otherwise 400 RESTAURANT_DELETION_CONFIRMATION_REQUIRED. During the grace period, valid-password login returns 403 ACCOUNT_DELETION_PENDING with {scope, scheduledPurgeAt} details, and managers/owners cannot re-enable a pending staff user (409 ACCOUNT_DELETION_PENDING). After 30 days, a background purge permanently anonymizes PII and purges Cloudinary menu images (for restaurant deletion) while preserving historical financial/operational records."
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RequestAccountDeletion"}
+      responses:
+        "202":
+          description: "Deletion scheduled and account suspended for the grace period"
+          headers: {Cache-Control: {schema: {type: "string", example: "no-store"}}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccountDeletionResponse"}
+        "400": {"description":"VALIDATION_ERROR, INVALID_REQUEST_BODY or RESTAURANT_DELETION_CONFIRMATION_REQUIRED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "401": {"description":"UNAUTHORIZED, ACCOUNT_INACTIVE or INVALID_CREDENTIALS","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "403": {"description":"SUPER_ADMIN_DELETION_NOT_ALLOWED or RESTAURANT_INACTIVE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "409": {"description":"ACCOUNT_DELETION_ALREADY_PENDING","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "429": {"description":"RATE_LIMIT_EXCEEDED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+  "/api/v1/auth/account-deletion/cancel":
+    post:
+      tags: ["Account Deletion"]
+      operationId: "cancelAccountDeletion"
+      description: "Public endpoint for both mobile and web clients to cancel a pending account deletion request within the 30-day grace period using email and password. Protected by rate limiting and LoginAttemptGuard; wrong credentials always return 401 INVALID_CREDENTIALS without revealing account existence."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CancelAccountDeletion"}
+      responses:
+        "200":
+          description: "Deletion request cancelled and account restored"
+          headers: {Cache-Control: {schema: {type: "string", example: "no-store"}}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CancelAccountDeletionResponse"}
+        "400": {"description":"VALIDATION_ERROR or INVALID_REQUEST_BODY","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "401": {"description":"INVALID_CREDENTIALS","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "404": {"description":"ACCOUNT_DELETION_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "409": {"description":"ACCOUNT_DELETION_GRACE_EXPIRED, RESTAURANT_UNAVAILABLE or STAFF_LIMIT_EXCEEDED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "429": {"description":"RATE_LIMIT_EXCEEDED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
 components:
   securitySchemes:
     bearerAuth:
@@ -3453,3 +3514,63 @@ components:
         - "grants"
         - "denies"
       description: "Atomic replacement; empty arrays clear all overrides. Codes are normalized uppercase. Overlap, inactive/unknown/system permissions, and grants outside actor DB effective permissions are rejected."
+    AccountDeletionPreview:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "roleCode"
+        - "scope"
+        - "gracePeriodDays"
+        - "scheduledPurgeAtPreview"
+        - "willDeleteRestaurant"
+        - "requiresRestaurantConfirmation"
+        - "activeStaffCount"
+        - "hasActiveSubscription"
+        - "pendingPurchaseCount"
+        - "openTableSessionCount"
+      properties:
+        roleCode: {type: "string"}
+        scope: {type: "string", enum: ["USER_ONLY", "RESTAURANT_AND_ALL_USERS"]}
+        gracePeriodDays: {type: "integer", format: "int64", minimum: 1}
+        scheduledPurgeAtPreview: {type: "string", format: "date-time"}
+        willDeleteRestaurant: {type: "boolean"}
+        requiresRestaurantConfirmation: {type: "boolean"}
+        activeStaffCount: {type: "integer", format: "int64", minimum: 0}
+        hasActiveSubscription: {type: "boolean"}
+        subscriptionEndAt: {type: "string", format: "date-time", nullable: true}
+        pendingPurchaseCount: {type: "integer", format: "int64", minimum: 0}
+        openTableSessionCount: {type: "integer", format: "int64", minimum: 0}
+    RequestAccountDeletion:
+      type: "object"
+      additionalProperties: false
+      required: ["currentPassword"]
+      properties:
+        currentPassword: {type: "string", minLength: 1, maxLength: 200}
+        confirmRestaurantDeletion: {type: "boolean", nullable: true}
+        reason: {type: "string", maxLength: 500, nullable: true}
+    AccountDeletionResponse:
+      type: "object"
+      additionalProperties: false
+      required: ["requestId", "scope", "status", "requestedAt", "scheduledPurgeAt"]
+      properties:
+        requestId: {type: "string", format: "uuid"}
+        scope: {type: "string", enum: ["USER_ONLY", "RESTAURANT_AND_ALL_USERS"]}
+        status: {type: "string", enum: ["PENDING", "CANCELLED", "COMPLETED"]}
+        requestedAt: {type: "string", format: "date-time"}
+        scheduledPurgeAt: {type: "string", format: "date-time"}
+    CancelAccountDeletion:
+      type: "object"
+      additionalProperties: false
+      required: ["email", "password"]
+      properties:
+        email: {type: "string", format: "email", maxLength: 254}
+        password: {type: "string", minLength: 1, maxLength: 200}
+    CancelAccountDeletionResponse:
+      type: "object"
+      additionalProperties: false
+      required: ["requestId", "scope", "status", "cancelledAt"]
+      properties:
+        requestId: {type: "string", format: "uuid"}
+        scope: {type: "string", enum: ["USER_ONLY", "RESTAURANT_AND_ALL_USERS"]}
+        status: {type: "string", enum: ["PENDING", "CANCELLED", "COMPLETED"]}
+        cancelledAt: {type: "string", format: "date-time"}

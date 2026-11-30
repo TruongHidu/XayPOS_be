@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface RestaurantRepository extends JpaRepository<Restaurant, UUID> {
     boolean existsByCode(String code);
+    boolean existsByCodeAndDeletedAtIsNull(String code);
     Optional<Restaurant> findByCodeAndDeletedAtIsNull(String code);
     Optional<Restaurant> findByIdAndDeletedAtIsNull(UUID id);
     Optional<Restaurant> findByPublicOrderToken(String token);

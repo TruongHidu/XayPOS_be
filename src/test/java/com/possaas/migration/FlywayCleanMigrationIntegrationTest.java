@@ -62,8 +62,13 @@ class FlywayCleanMigrationIntegrationTest {
 
             flyway.migrate();
 
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("50");
-            assertThat(countTables(schema)).isEqualTo(48);
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("51");
+            assertThat(countTables(schema)).isEqualTo(49);
+            assertThat(tableExists(schema, "account_deletion_requests")).isTrue();
+            assertThat(indexExists(schema, "uq_account_deletion_pending_user")).isTrue();
+            assertThat(indexExists(schema, "uq_account_deletion_pending_restaurant")).isTrue();
+            assertThat(indexExists(schema, "ix_account_deletion_due")).isTrue();
+            assertThat(indexExists(schema, "uq_restaurants_code_active")).isTrue();
             assertThat(tableExists(schema, "pending_registrations")).isTrue();
             assertThat(indexExists(schema, "idx_pending_registrations_expires_at")).isTrue();
             assertThat(tableExists(schema, "restaurant_admin_notes")).isTrue();

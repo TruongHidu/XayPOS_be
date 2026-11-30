@@ -19,4 +19,6 @@ public interface TableSessionRepository extends JpaRepository<TableSession, UUID
           and s.status = com.possaas.modules.table.entity.TableSessionStatus.OPEN
         """)
     boolean hasOpenSessionsInArea(@Param("tenant") UUID tenant, @Param("area") UUID area);
+
+    long countByRestaurantIdAndStatus(UUID restaurantId, TableSessionStatus status);
 }

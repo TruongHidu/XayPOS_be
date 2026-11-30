@@ -35,7 +35,8 @@ public class TenantRestaurantStatusFilter extends OncePerRequestFilter {
         if (HttpMethod.POST.matches(method)) {
             return "/api/v1/auth/register-restaurant".equals(path)
                 || "/api/v1/auth/login".equals(path)
-                || "/api/v1/auth/refresh".equals(path);
+                || "/api/v1/auth/refresh".equals(path)
+                || "/api/v1/auth/account-deletion/cancel".equals(path);
         }
         return HttpMethod.GET.matches(method)
             && (API_V1_PACKAGES.equals(path) || path.startsWith(API_V1_PACKAGES + "/"));

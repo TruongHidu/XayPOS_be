@@ -17,4 +17,8 @@ public interface UserPermissionRepository extends JpaRepository<UserPermission, 
         WHERE up.user_id = :userId AND p.is_active = true
         """, nativeQuery = true)
     List<Object[]> findActivePermissionEffects(@Param("userId") UUID userId);
+
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from UserPermission up where up.id.userId = :userId")
+    int deleteByIdUserId(@Param("userId") UUID userId);
 }
