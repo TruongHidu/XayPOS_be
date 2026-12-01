@@ -6,18 +6,24 @@ import com.possaas.modules.user.repository.AdminRestaurantUserCriteria;
 import com.possaas.modules.subscription.dto.PageResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/staff")
 public class StaffController {
     private final StaffQueryService query;
     private final StaffCommandService command;
+    private final StaffDeletionService deletion;
 
     @GetMapping
     @PreAuthorize("hasAuthority('STAFF_VIEW')")
@@ -53,5 +59,16 @@ public class StaffController {
     @PreAuthorize("hasAuthority('STAFF_DISABLE')")
     public StaffResponse status(@PathVariable UUID staffId, @Valid @RequestBody UpdateStaffStatusRequest request, HttpServletRequest http) {
         return command.status(staffId, request, http.getRemoteAddr());
+    }
+
+    @DeleteMapping("/{staffId}")
+    @PreAuthorize("hasAuthority('STAFF_DELETE')")
+    public ResponseEntity<Void> delete(
+        @PathVariable UUID staffId,
+        @RequestParam(required = false) @Size(max = 500) String reason,
+        HttpServletRequest http
+    ) {
+        deletion.delete(staffId, reason, http.getRemoteAddr());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 }

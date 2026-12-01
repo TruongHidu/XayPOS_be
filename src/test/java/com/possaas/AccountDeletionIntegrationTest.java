@@ -504,7 +504,7 @@ class AccountDeletionIntegrationTest {
             INSERT INTO restaurant_subscriptions
                 (id, restaurant_id, package_id, status, start_at, end_at, auto_renew, price_amount, currency_code, feature_snapshot, activated_at)
             VALUES (?, ?, ?, 'ACTIVE', now() - interval '1 day', now() + interval '30 days', true, 199000, 'VND',
-                    '{"version":2,"maxStaff":10,"features":[{"code":"STAFF_MANAGEMENT","limits":{}}]}'::jsonb, now())
+                    '{"schemaVersion":2,"maxStaff":10,"features":[{"code":"STAFF_MANAGEMENT","limits":{}}]}'::jsonb, now())
             """,
             UUID.randomUUID(), restaurantId, packageId
         );

@@ -62,8 +62,11 @@ class FlywayCleanMigrationIntegrationTest {
 
             flyway.migrate();
 
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("51");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("52");
             assertThat(countTables(schema)).isEqualTo(49);
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM permissions WHERE code = 'STAFF_DELETE' AND module = 'STAFF' AND is_active = true)")).isTrue();
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'OWNER' AND p.code = 'STAFF_DELETE')")).isTrue();
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'MANAGER' AND p.code = 'STAFF_DELETE')")).isFalse();
             assertThat(tableExists(schema, "account_deletion_requests")).isTrue();
             assertThat(indexExists(schema, "uq_account_deletion_pending_user")).isTrue();
             assertThat(indexExists(schema, "uq_account_deletion_pending_restaurant")).isTrue();
@@ -1308,6 +1311,17 @@ class FlywayCleanMigrationIntegrationTest {
             statement.setString(1, schema);
             statement.setString(2, index);
             try (ResultSet resultSet = statement.executeQuery()) {
+                resultSet.next();
+                return resultSet.getBoolean(1);
+            }
+        }
+    }
+
+    private boolean queryBoolean(String schema, String sql) throws Exception {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.execute("SET search_path TO \"" + schema + "\", public");
+            try (ResultSet resultSet = statement.executeQuery(sql)) {
                 resultSet.next();
                 return resultSet.getBoolean(1);
             }

@@ -1697,6 +1697,49 @@ paths:
               name: "Alice Updated"
               phone: ""
               roleCode: "KITCHEN"
+    delete:
+      operationId: "deleteStaff"
+      description: "Requires tenant OWNER/MANAGER, STAFF_DELETE permission (granted by default to OWNER; optionally assignable to MANAGER), and STAFF_MANAGEMENT feature. Immediately soft-deletes and permanently anonymizes the target staff user's PII, revokes/deletes refresh tokens, clears user_permissions, frees email and maxStaff capacity, and closes any PENDING self-deletion request for that user while preserving historical foreign keys (orders, payments, inventory, cashbook). Rejects OWNER target (403 OWNER_ACCOUNT_PROTECTED), self-deletion (403 STAFF_SELF_MANAGEMENT_NOT_ALLOWED), MANAGER targeting another MANAGER (403 STAFF_TARGET_FORBIDDEN), and foreign or already-deleted targets (404 USER_NOT_FOUND)."
+      parameters:
+        - name: "reason"
+          in: "query"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 500
+          description: "Optional administrative deletion reason recorded in audit logs."
+      responses:
+        "204":
+          description: "Staff account permanently deleted and anonymized"
+          headers:
+            Cache-Control:
+              schema:
+                type: "string"
+                example: "no-store"
+        "400":
+          description: "VALIDATION_ERROR (invalid staffId UUID or reason longer than 500 characters)"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "UNAUTHORIZED or ACCOUNT_INACTIVE"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "FORBIDDEN, FEATURE_NOT_ENTITLED, SUBSCRIPTION_NOT_ACTIVE, OWNER_ACCOUNT_PROTECTED, STAFF_SELF_MANAGEMENT_NOT_ALLOWED or STAFF_TARGET_FORBIDDEN"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "USER_NOT_FOUND (missing, foreign-tenant, or already deleted)"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/api/v1/staff/{staffId}/status":
     parameters:
       -
