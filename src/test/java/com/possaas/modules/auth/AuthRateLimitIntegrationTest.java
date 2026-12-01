@@ -133,6 +133,30 @@ class AuthRateLimitIntegrationTest {
             .andExpect(header().exists("Retry-After"));
     }
 
+    @Test void changePasswordLocksAccountAfterRepeatedWrongCurrentPasswords() throws Exception {
+        String email = registerOwner();
+        String loginJson = login(nextAddress(), email, PASSWORD)
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        String accessToken = loginJson.replaceAll(".*\"accessToken\":\"([^\"]+)\".*", "$1");
+
+        changePassword(nextAddress(), accessToken, "wrong-password-1").andExpect(status().isUnauthorized());
+        changePassword(nextAddress(), accessToken, "wrong-password-2").andExpect(status().isUnauthorized());
+
+        changePassword(nextAddress(), accessToken, PASSWORD)
+            .andExpect(status().isTooManyRequests())
+            .andExpect(jsonPath("$.code").value("LOGIN_TEMPORARILY_LOCKED"))
+            .andExpect(header().exists("Retry-After"));
+    }
+
+    private ResultActions changePassword(String address, String accessToken, String currentPassword) throws Exception {
+        return mvc.perform(post("/api/v1/auth/me/change-password").with(from(address))
+            .header("Authorization", "Bearer " + accessToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"currentPassword\":\"" + currentPassword
+                + "\",\"newPassword\":\"NewStrongPass456!\",\"confirmNewPassword\":\"NewStrongPass456!\"}"));
+    }
+
     private ResultActions cancelDeletion(String address, String email, String password) throws Exception {
         return mvc.perform(post("/api/v1/auth/account-deletion/cancel").with(from(address))
             .contentType(MediaType.APPLICATION_JSON)

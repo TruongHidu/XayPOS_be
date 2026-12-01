@@ -171,6 +171,9 @@ app:
       account-deletion-cancel:
         limit: ${AUTH_ACCOUNT_DELETION_CANCEL_LIMIT:15}
         window: ${AUTH_ACCOUNT_DELETION_CANCEL_WINDOW:15m}
+      change-password:
+        limit: ${AUTH_CHANGE_PASSWORD_RATE_LIMIT:10}
+        window: ${AUTH_CHANGE_PASSWORD_RATE_WINDOW:1h}
     account-deletion:
       grace-period: ${ACCOUNT_DELETION_GRACE_PERIOD:P30D}
     # Sign-up confirmed by a 6-digit e-mail code (docs/auth-email-verification.md). Off: the first request creates

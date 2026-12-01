@@ -31,6 +31,7 @@ public class AuthRateLimitProperties {
     /** Account deletion confirmation & cancellation check passwords; keep tight per address. */
     private Rule accountDeletionRequest = new Rule(10, Duration.ofHours(1));
     private Rule accountDeletionCancel = new Rule(15, Duration.ofMinutes(15));
+    private Rule changePassword = new Rule(10, Duration.ofHours(1));
 
     @Getter
     @Setter

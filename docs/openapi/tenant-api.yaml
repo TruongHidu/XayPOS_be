@@ -2328,6 +2328,24 @@ paths:
         "404": {"description":"ACCOUNT_DELETION_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "409": {"description":"ACCOUNT_DELETION_GRACE_EXPIRED, RESTAURANT_UNAVAILABLE or STAFF_LIMIT_EXCEEDED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "429": {"description":"RATE_LIMIT_EXCEEDED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+  "/api/v1/auth/me/change-password":
+    post:
+      tags: ["Authentication"]
+      operationId: "changePassword"
+      description: "Changes the password of the currently authenticated user (any active tenant user or SUPER_ADMIN). Verifies currentPassword (protected by LoginAttemptGuard and per-IP rate limiting), enforces PasswordPolicy, updates password_hash, revokes all active refresh tokens across devices, clears the HttpOnly refresh cookie when X-Auth-Transport: cookie is sent, and records USER_PASSWORD_CHANGED in audit_logs without storing passwords."
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ChangePasswordRequest"}
+      responses:
+        "204":
+          description: "Password changed and all refresh sessions revoked; client should re-authenticate"
+          headers: {Cache-Control: {schema: {type: "string", example: "no-store"}}}
+        "400": {"description":"VALIDATION_ERROR, INVALID_REQUEST_BODY, PASSWORD_CONFIRMATION_MISMATCH or PASSWORD_UNCHANGED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "401": {"description":"UNAUTHORIZED, ACCOUNT_INACTIVE or INVALID_CREDENTIALS","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "429": {"description":"TOO_MANY_REQUESTS or LOGIN_TEMPORARILY_LOCKED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
 components:
   securitySchemes:
     bearerAuth:
@@ -3617,3 +3635,11 @@ components:
         scope: {type: "string", enum: ["USER_ONLY", "RESTAURANT_AND_ALL_USERS"]}
         status: {type: "string", enum: ["PENDING", "CANCELLED", "COMPLETED"]}
         cancelledAt: {type: "string", format: "date-time"}
+    ChangePasswordRequest:
+      type: "object"
+      additionalProperties: false
+      required: ["currentPassword", "newPassword", "confirmNewPassword"]
+      properties:
+        currentPassword: {type: "string", minLength: 1, maxLength: 200}
+        newPassword: {type: "string", minLength: 8, maxLength: 100}
+        confirmNewPassword: {type: "string", minLength: 8, maxLength: 100}
