@@ -191,6 +191,10 @@ app:
     from: ${MAIL_FROM:}
     from-name: ${MAIL_FROM_NAME:Xây POS}
     app-url: ${PUBLIC_MENU_BASE_URL:http://localhost:3000}
+  onboarding-subscription:
+    enabled: ${ONBOARDING_SUBSCRIPTION_ENABLED:true}
+    package-code: ${ONBOARDING_SUBSCRIPTION_PACKAGE_CODE:TRIAL}
+    duration-days: ${ONBOARDING_SUBSCRIPTION_DURATION_DAYS:35}
   jwt:
     # Short-lived: web and mobile renew it silently with the refresh token.
     access-token-ttl: ${JWT_ACCESS_TTL:15m}

@@ -23,7 +23,11 @@ public interface PackagePlanRepository extends JpaRepository<PackagePlan, UUID> 
 
     Optional<PackagePlan> findByCodeAndActiveTrue(String code);
 
+    Optional<PackagePlan> findByCodeAndActiveTrueAndPurchasableTrue(String code);
+
     List<PackagePlan> findAllByOrderByPriceAmountAsc();
 
     List<PackagePlan> findAllByActiveTrueOrderByPriceAmountAsc();
+
+    List<PackagePlan> findAllByActiveTrueAndPurchasableTrueOrderByPriceAmountAsc();
 }

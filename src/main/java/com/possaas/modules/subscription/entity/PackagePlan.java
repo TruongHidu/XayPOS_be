@@ -47,6 +47,9 @@ public class PackagePlan extends BaseAuditable {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    @Column(name = "purchasable", nullable = false)
+    private boolean purchasable = true;
+
     @Column(name = "max_staff")
     private Long maxStaff;
 }

@@ -29,3 +29,7 @@ app:
       enabled: ${EMAIL_VERIFICATION_ENABLED:true}
   mail:
     enabled: ${MAIL_ENABLED:true}
+  onboarding-subscription:
+    enabled: ${ONBOARDING_SUBSCRIPTION_ENABLED:true}
+    package-code: ${ONBOARDING_SUBSCRIPTION_PACKAGE_CODE:TRIAL}
+    duration-days: ${ONBOARDING_SUBSCRIPTION_DURATION_DAYS:35}

@@ -23,7 +23,7 @@ public class PackageQueryService {
 
     @Transactional(readOnly = true)
     public List<PackageResponse> findActivePackages() {
-        List<PackagePlan> packages = packageRepository.findAllByActiveTrueOrderByPriceAmountAsc();
+        List<PackagePlan> packages = packageRepository.findAllByActiveTrueAndPurchasableTrueOrderByPriceAmountAsc();
         Map<UUID, List<SubscriptionFeatureSnapshot.FeatureGrant>> features = packageFeatureCatalog
             .getActiveFeatures(packages.stream().map(PackagePlan::getId).toList());
         return packages.stream()
@@ -36,7 +36,7 @@ public class PackageQueryService {
 
     @Transactional(readOnly = true)
     public PackageResponse findActivePackage(String packageCode) {
-        PackagePlan packagePlan = packageRepository.findByCodeAndActiveTrue(normalizeCode(packageCode))
+        PackagePlan packagePlan = packageRepository.findByCodeAndActiveTrueAndPurchasableTrue(normalizeCode(packageCode))
             .orElseThrow(() -> new ResourceNotFoundException("PACKAGE_NOT_FOUND", "Package not found"));
         return packageMapper.toResponse(
             packagePlan,

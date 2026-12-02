@@ -24,7 +24,7 @@ public class PurchaseQuoteFactory {
         var plan = packages.findByCodeForUpdate(code).filter(p -> p.isActive())
             .orElseThrow(() -> new ResourceNotFoundException("PACKAGE_NOT_FOUND", "Active package not found"));
         BigDecimal price = plan.getPriceAmount();
-        if (!"VND".equals(plan.getCurrencyCode()) || price == null || price.signum() <= 0
+        if (!plan.isPurchasable() || !"VND".equals(plan.getCurrencyCode()) || price == null || price.signum() <= 0
             || price.compareTo(new BigDecimal("999999999999")) > 0 || price.stripTrailingZeros().scale() > 0
             || plan.getBillingCycleMonths() <= 0 || (plan.getMaxStaff() != null && plan.getMaxStaff() <= 0))
             throw new BusinessException(HttpStatus.UNPROCESSABLE_CONTENT, "PACKAGE_NOT_PURCHASABLE", "Package requires a positive whole VND price and valid limits");

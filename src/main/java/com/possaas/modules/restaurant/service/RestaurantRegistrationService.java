@@ -12,6 +12,7 @@ import com.possaas.modules.auth.service.AuthTokenService;
 import com.possaas.modules.authorization.entity.Role;
 import com.possaas.modules.authorization.repository.RoleRepository;
 import com.possaas.modules.authorization.service.PermissionService;
+import com.possaas.modules.restaurant.application.port.OnboardingSubscriptionProvisioner;
 import com.possaas.modules.restaurant.entity.Restaurant;
 import com.possaas.modules.restaurant.entity.RestaurantStatus;
 import com.possaas.modules.restaurant.repository.RestaurantRepository;
@@ -42,6 +43,7 @@ public class RestaurantRegistrationService {
     private final AuthTokenService authTokenService;
     private final AuditService auditService;
     private final PublicLinkTokenGenerator publicLinkTokens;
+    private final OnboardingSubscriptionProvisioner onboardingSubscriptionProvisioner;
 
     /** Sign-up without e-mail verification: creates the tenant at once. */
     @Transactional
@@ -100,6 +102,7 @@ public class RestaurantRegistrationService {
 
         Restaurant restaurant = createRestaurant(profile);
         User owner = createOwner(ownerEmail, profile, passwordHash, restaurant, ownerRole);
+        onboardingSubscriptionProvisioner.provisionForNewRestaurant(restaurant.getId(), owner.getId(), ipAddress);
         Set<String> permissions = permissionService.getEffectivePermissionCodes(owner);
         AuthResponse response = authTokenService.issueTokenPair(
             owner,
