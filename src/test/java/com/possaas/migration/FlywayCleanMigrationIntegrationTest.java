@@ -62,8 +62,11 @@ class FlywayCleanMigrationIntegrationTest {
 
             flyway.migrate();
 
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("52");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("53");
             assertThat(countTables(schema)).isEqualTo(49);
+            assertThat(columnExists(schema, "packages", "purchasable")).isTrue();
+            assertThat(indexExists(schema, "ix_packages_active_purchasable")).isTrue();
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM packages WHERE code = 'TRIAL' AND price_amount = 0 AND max_staff = 6 AND is_active = true AND purchasable = false)")).isTrue();
             assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM permissions WHERE code = 'STAFF_DELETE' AND module = 'STAFF' AND is_active = true)")).isTrue();
             assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'OWNER' AND p.code = 'STAFF_DELETE')")).isTrue();
             assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'MANAGER' AND p.code = 'STAFF_DELETE')")).isFalse();
@@ -195,6 +198,7 @@ class FlywayCleanMigrationIntegrationTest {
                 assertThat(rows.next()).isTrue(); assertThat(rows.getString(1)).isEqualTo("BASIC"); assertThat(rows.getString(2)).isEqualTo("3");
                 assertThat(rows.next()).isTrue(); assertThat(rows.getString(1)).isEqualTo("PREMIUM"); assertThat(rows.getString(2)).isEqualTo("30");
                 assertThat(rows.next()).isTrue(); assertThat(rows.getString(1)).isEqualTo("PRO"); assertThat(rows.getString(2)).isEqualTo("10");
+                assertThat(rows.next()).isTrue(); assertThat(rows.getString(1)).isEqualTo("TRIAL"); assertThat(rows.getString(2)).isEqualTo("6");
                 assertThat(rows.next()).isFalse();
             }
         } finally {
