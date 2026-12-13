@@ -150,17 +150,17 @@ paths:
     delete:
       tags: ["Inventory"]
       operationId: "deleteWarehouse"
-      description: "Requires WAREHOUSE_DELETE. Soft-delete is idempotent; rejects RESERVED allocations with WAREHOUSE_HAS_RESERVATIONS, non-zero stock and default deletion while another active warehouse exists."
+      description: "Requires WAREHOUSE_DELETE. Soft-delete is idempotent; rejects RESERVED allocations with WAREHOUSE_HAS_RESERVATIONS, non-zero stock, draft stock documents (WAREHOUSE_HAS_DRAFT_DOCUMENTS), active stock audits (WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT) and default deletion while another active warehouse exists."
       parameters: [{"$ref":"#/components/parameters/WarehouseId"},{"name":"expectedVersion","in":"query","required":true,"schema":{"type":"integer","format":"int64","minimum":0}}]
-      responses: {"204":{"description":"Deleted or already deleted"},"409":{"description":"WAREHOUSE_HAS_STOCK, DEFAULT_WAREHOUSE_CANNOT_BE_DELETED or CONCURRENT_WAREHOUSE_UPDATE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
+      responses: {"204":{"description":"Deleted or already deleted"},"409":{"description":"WAREHOUSE_HAS_STOCK, WAREHOUSE_HAS_DRAFT_DOCUMENTS, WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT, DEFAULT_WAREHOUSE_CANNOT_BE_DELETED or CONCURRENT_WAREHOUSE_UPDATE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
   "/api/v1/inventory/warehouses/{warehouseId}/status":
     patch:
       tags: ["Inventory"]
       operationId: "setWarehouseStatus"
-      description: "Requires WAREHOUSE_UPDATE. Warehouse with RESERVED allocations returns WAREHOUSE_HAS_RESERVATIONS; default or stocked warehouse also cannot be disabled. Desired-state replay is a no-op."
+      description: "Requires WAREHOUSE_UPDATE. Warehouse with RESERVED allocations returns WAREHOUSE_HAS_RESERVATIONS; default, stocked, draft-document (WAREHOUSE_HAS_DRAFT_DOCUMENTS) or active-audit (WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT) warehouse also cannot be disabled. Desired-state replay is a no-op."
       parameters: [{"$ref":"#/components/parameters/WarehouseId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/WarehouseStatus"}}}}
-      responses: {"200":{"description":"Warehouse","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Warehouse"}}}},"409":{"description":"DEFAULT_WAREHOUSE_CANNOT_BE_DISABLED, WAREHOUSE_HAS_STOCK or CONCURRENT_WAREHOUSE_UPDATE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
+      responses: {"200":{"description":"Warehouse","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Warehouse"}}}},"409":{"description":"DEFAULT_WAREHOUSE_CANNOT_BE_DISABLED, WAREHOUSE_HAS_STOCK, WAREHOUSE_HAS_DRAFT_DOCUMENTS, WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT or CONCURRENT_WAREHOUSE_UPDATE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
   "/api/v1/inventory/warehouses/{warehouseId}/make-default":
     post:
       tags: ["Inventory"]
@@ -207,7 +207,7 @@ paths:
     post:
       tags: ["Inventory"]
       operationId: "createStockDocument"
-      description: "Requires INVENTORY_MANAGEMENT and INVENTORY_RECEIVE, INVENTORY_ISSUE or INVENTORY_ADJUST according to documentType. Creates manual DRAFT only. Rejects Idempotency-Key with reserved SYS_STOCK_AUDIT: prefix after trim, case-insensitively, before replay lookup (400 RESERVED_IDEMPOTENCY_NAMESPACE). Client cannot send stockAuditId/origin."
+      description: "Requires INVENTORY_MANAGEMENT and INVENTORY_RECEIVE, INVENTORY_ISSUE or INVENTORY_ADJUST according to documentType. Creates manual DRAFT only (max 100 items). Rejects Idempotency-Key with reserved SYS_STOCK_AUDIT: prefix after trim, case-insensitively, before replay lookup (400 RESERVED_IDEMPOTENCY_NAMESPACE). RECEIPT requires explicit unitCost (400 RECEIPT_UNIT_COST_REQUIRED) and requires allowZeroCost=true when unitCost=0 (400 RECEIPT_ZERO_COST_CONFIRMATION_REQUIRED). ISSUE/ADJUSTMENT default omitted unitCost to current configured reference cost_price (or 0.00). Line/document numeric overflow returns 400 STOCK_DOCUMENT_AMOUNT_OUT_OF_RANGE. Client cannot send stockAuditId/origin."
       parameters: [{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","minLength":1,"maxLength":100}}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/StockDocumentCreate"}}}}
       responses: {"201":{"description":"Created or idempotent replay","content":{"application/json":{"schema":{"$ref":"#/components/schemas/StockDocumentDetail"}}}},"409":{"description":"IDEMPOTENCY_KEY_REUSED, DUPLICATE_STOCK_DOCUMENT_ITEM or concurrent conflict","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
@@ -228,7 +228,7 @@ paths:
     post:
       tags: ["Inventory"]
       operationId: "addStockDocumentItem"
-      description: "Manual DRAFT only; generated stockAuditId document rejects with 409 STOCK_DOCUMENT_MANAGED_BY_AUDIT."
+      description: "Manual DRAFT only (max 100 lines, 400 STOCK_DOCUMENT_LINE_LIMIT_EXCEEDED); generated stockAuditId document rejects with 409 STOCK_DOCUMENT_MANAGED_BY_AUDIT."
       parameters: [{"$ref":"#/components/parameters/StockDocumentId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/StockDocumentAddItem"}}}}
       responses: {"200":{"description":"Updated document","content":{"application/json":{"schema":{"$ref":"#/components/schemas/StockDocumentDetail"}}}},"409":{"description":"DUPLICATE_STOCK_DOCUMENT_ITEM or lifecycle/concurrency conflict","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
@@ -250,7 +250,7 @@ paths:
     post:
       tags: ["Inventory"]
       operationId: "confirmStockDocument"
-      description: "Atomically posts every line, rejects negative stock and appends immutable ledger rows. Generated stockAuditId document returns 409 STOCK_DOCUMENT_MANAGED_BY_AUDIT BEFORE confirmed replay. RECEIPT also updates tracked INGREDIENT.costPrice using MOVING_WEIGHTED_AVERAGE: (pre-receipt physical quantity across ALL tenant warehouses * previous cost + received quantity * receipt unitCost) / final total quantity, rounded HALF_UP to 2 decimals. Zero previous quantity uses receipt unitCost; unitCost omitted/zero still means zero and participates in averaging. Restaurant and ordered ingredient locks prevent concurrent repricing; price, versions, stock, ledger and audit roll back together. ISSUE/ADJUSTMENT and drafts do not reprice. Ledger retains actual receipt unitCost. No sale price, menu-item cost or historical snapshot updates. V37: positive opening stock with costConfigured=false skips reference repricing and audits INGREDIENT_COST_RECALCULATION_SKIPPED / UNCONFIGURED_OPENING_REFERENCE_COST; it is never averaged as free stock. Zero opening stock establishes configured=true even for zero receipt unitCost. INGREDIENT_COST_RECALCULATED audit when price or configured state changes; manual confirmed replay is a no-op, including no repricing. Existing INVENTORY_RECEIVE permission is sufficient for this derived receipt effect. Refresh ingredient detail/version and recipe cost-estimate after confirmation."
+      description: "Atomically posts every line, rejects negative stock and appends immutable ledger rows. Generated stockAuditId document returns 409 STOCK_DOCUMENT_MANAGED_BY_AUDIT BEFORE confirmed replay. RECEIPT also updates tracked INGREDIENT.costPrice using MOVING_WEIGHTED_AVERAGE: (pre-receipt physical quantity across ALL tenant warehouses * previous cost + received quantity * receipt unitCost) / final total quantity, rounded HALF_UP to 2 decimals. Zero previous quantity uses receipt unitCost; explicit zero receipt unitCost (with allowZeroCost=true) participates in averaging. Restaurant and ordered ingredient locks prevent concurrent repricing; price, versions, stock, ledger and audit roll back together. ISSUE/ADJUSTMENT and drafts do not reprice. Ledger retains actual receipt unitCost. No sale price, menu-item cost or historical snapshot updates. V37: positive opening stock with costConfigured=false skips reference repricing and audits INGREDIENT_COST_RECALCULATION_SKIPPED / UNCONFIGURED_OPENING_REFERENCE_COST; it is never averaged as free stock. Zero opening stock establishes configured=true even for explicit zero receipt unitCost. INGREDIENT_COST_RECALCULATED audit when price or configured state changes; manual confirmed replay is a no-op, including no repricing. Existing INVENTORY_RECEIVE permission is sufficient for this derived receipt effect. Refresh ingredient detail/version and recipe cost-estimate after confirmation."
       parameters: [{"$ref":"#/components/parameters/StockDocumentId"}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/StockDocumentTransition"}}}}
       responses: {"200":{"description":"Confirmed or replayed document. ISSUE/ADJUSTMENT decrease must leave physical quantity >= reservedQuantity; receipt/increase preserve reservedQuantity. Weighted average uses physical quantity, never availableQuantity.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/StockDocumentDetail"}}}},"409":{"description":"STOCK_DOCUMENT_EMPTY, INSUFFICIENT_AVAILABLE_STOCK, INVALID_INVENTORY_COST_DATA, invalid transition or concurrent conflict","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}}
@@ -2104,23 +2104,23 @@ paths:
         "401": {"description":"UNAUTHORIZED or ACCOUNT_INACTIVE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "403": {"description":"FORBIDDEN, TENANT_ACCESS_DENIED, SUBSCRIPTION_NOT_ACTIVE or FEATURE_NOT_ENTITLED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "404": {"description":"INGREDIENT_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
-        "409": {"description":"SKU_EXISTS, INGREDIENT_HAS_RESERVATIONS, INGREDIENT_HAS_STOCK, INGREDIENT_UNIT_IN_USE or CONCURRENT_INGREDIENT_UPDATE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "409": {"description":"SKU_EXISTS, INGREDIENT_HAS_RESERVATIONS, INGREDIENT_HAS_STOCK, INGREDIENT_HAS_DRAFT_DOCUMENTS, INGREDIENT_IN_ACTIVE_STOCK_AUDIT, INGREDIENT_UNIT_IN_USE or CONCURRENT_INGREDIENT_UPDATE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
     delete:
       tags: ["Ingredients"]
       operationId: "deleteIngredient"
-      description: "Requires INGREDIENT_DELETE. Soft delete; retry of an already deleted same-tenant ingredient returns 204 without duplicate audit. SKU remains reserved. RESERVED allocations return INGREDIENT_HAS_RESERVATIONS; nonzero stock and active recipe guards remain. Historical usages/reservations are preserved."
+      description: "Requires INGREDIENT_DELETE. Soft delete; retry of an already deleted same-tenant ingredient returns 204 without duplicate audit. SKU remains reserved. RESERVED allocations return INGREDIENT_HAS_RESERVATIONS; nonzero stock, draft stock documents (INGREDIENT_HAS_DRAFT_DOCUMENTS), active stock audits (INGREDIENT_IN_ACTIVE_STOCK_AUDIT) and active recipe guards remain. Historical usages/reservations are preserved."
       parameters: [{"name":"ingredientId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"expectedVersion","in":"query","required":true,"schema":{"type":"integer","format":"int64","minimum":0}}]
       responses:
         "204": {"description":"Deleted or already deleted; no body"}
         "401": {"description":"UNAUTHORIZED or ACCOUNT_INACTIVE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "403": {"description":"FORBIDDEN, TENANT_ACCESS_DENIED, SUBSCRIPTION_NOT_ACTIVE or FEATURE_NOT_ENTITLED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "404": {"description":"INGREDIENT_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
-        "409": {"description":"CONCURRENT_INGREDIENT_UPDATE, INVALID_INGREDIENT_TRANSITION, INGREDIENT_HAS_RESERVATIONS, INGREDIENT_HAS_STOCK or INGREDIENT_USED_BY_ACTIVE_RECIPE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "409": {"description":"CONCURRENT_INGREDIENT_UPDATE, INVALID_INGREDIENT_TRANSITION, INGREDIENT_HAS_RESERVATIONS, INGREDIENT_HAS_STOCK, INGREDIENT_HAS_DRAFT_DOCUMENTS, INGREDIENT_IN_ACTIVE_STOCK_AUDIT or INGREDIENT_USED_BY_ACTIVE_RECIPE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
   "/api/v1/menu/ingredients/{ingredientId}/status":
     patch:
       tags: ["Ingredients"]
       operationId: "setIngredientStatus"
-      description: "Requires INGREDIENT_UPDATE. Repeating the same active status is idempotent and creates no audit/version/timestamp change. Disabling an ingredient with RESERVED allocations returns INGREDIENT_HAS_RESERVATIONS; active recipe references also remain guarded."
+      description: "Requires INGREDIENT_UPDATE. Repeating the same active status is idempotent and creates no audit/version/timestamp change. Disabling an ingredient with RESERVED allocations returns INGREDIENT_HAS_RESERVATIONS; draft stock documents (INGREDIENT_HAS_DRAFT_DOCUMENTS) and active recipe references also remain guarded."
       parameters: [{"name":"ingredientId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}]
       requestBody: {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/IngredientStatus"}}}}
       responses:
@@ -2129,7 +2129,7 @@ paths:
         "401": {"description":"UNAUTHORIZED or ACCOUNT_INACTIVE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "403": {"description":"FORBIDDEN, TENANT_ACCESS_DENIED, SUBSCRIPTION_NOT_ACTIVE or FEATURE_NOT_ENTITLED","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
         "404": {"description":"INGREDIENT_NOT_FOUND","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
-        "409": {"description":"CONCURRENT_INGREDIENT_UPDATE, INVALID_INGREDIENT_TRANSITION, INGREDIENT_HAS_RESERVATIONS or INGREDIENT_USED_BY_ACTIVE_RECIPE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
+        "409": {"description":"CONCURRENT_INGREDIENT_UPDATE, INVALID_INGREDIENT_TRANSITION, INGREDIENT_HAS_RESERVATIONS, INGREDIENT_HAS_DRAFT_DOCUMENTS or INGREDIENT_USED_BY_ACTIVE_RECIPE","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}}
   "/api/v1/menu/items/{menuItemId}/recipes":
     get:
       tags: ["Recipes"]
@@ -2562,7 +2562,7 @@ components:
       additionalProperties: false
       required: ["quantity"]
       anyOf: [{required: [itemId]}, {required: [ingredientId]}]
-      properties: {itemId: {type: string, format: uuid, description: "Generic stock item ID. Use for tracked MENU_ITEM; ingredientId remains supported for INGREDIENT."}, ingredientId: {type: "string", format: "uuid"}, quantity: {type: "number", exclusiveMinimum: 0, multipleOf: 0.001}, unitCost: {type: "number", minimum: 0, multipleOf: 0.01, default: 0}, adjustmentDirection: {"$ref":"#/components/schemas/AdjustmentDirection"}, note: {type: "string", maxLength: 1000, nullable: true}}
+      properties: {itemId: {type: string, format: uuid, description: "Generic stock item ID. Use for tracked MENU_ITEM; ingredientId remains supported for INGREDIENT."}, ingredientId: {type: "string", format: "uuid"}, quantity: {type: "number", exclusiveMinimum: 0, multipleOf: 0.001}, unitCost: {type: "number", minimum: 0, multipleOf: 0.01, nullable: true, description: "Required for RECEIPT. For ISSUE/ADJUSTMENT, omitted/null defaults to current configured reference cost_price (or 0.00)."}, allowZeroCost: {type: "boolean", default: false, description: "Must be true when RECEIPT supplies unitCost=0."}, adjustmentDirection: {"$ref":"#/components/schemas/AdjustmentDirection"}, note: {type: "string", maxLength: 1000, nullable: true}}
     StockDocumentCreate:
       type: "object"
       additionalProperties: false
@@ -2581,7 +2581,7 @@ components:
       type: "object"
       additionalProperties: false
       required: ["expectedVersion","quantity"]
-      properties: {expectedVersion: {type: "integer", format: "int64", minimum: 0}, quantity: {type: "number", exclusiveMinimum: 0, multipleOf: 0.001}, unitCost: {type: "number", minimum: 0, multipleOf: 0.01, default: 0}, adjustmentDirection: {"$ref":"#/components/schemas/AdjustmentDirection"}, note: {type: "string", maxLength: 1000, nullable: true}}
+      properties: {expectedVersion: {type: "integer", format: "int64", minimum: 0}, quantity: {type: "number", exclusiveMinimum: 0, multipleOf: 0.001}, unitCost: {type: "number", minimum: 0, multipleOf: 0.01, nullable: true, description: "Required for RECEIPT. For ISSUE/ADJUSTMENT, omitted/null defaults to current configured reference cost_price (or 0.00)."}, allowZeroCost: {type: "boolean", default: false, description: "Must be true when RECEIPT supplies unitCost=0."}, adjustmentDirection: {"$ref":"#/components/schemas/AdjustmentDirection"}, note: {type: "string", maxLength: 1000, nullable: true}}
     StockDocumentTransition:
       type: "object"
       additionalProperties: false

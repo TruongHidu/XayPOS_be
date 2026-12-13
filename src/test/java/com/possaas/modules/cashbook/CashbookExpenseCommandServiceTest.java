@@ -48,4 +48,27 @@ class CashbookExpenseCommandServiceTest {
         assertThatThrownBy(()->commands.voidExpense(id,new CashbookExpenseRequests.Void(1L,"wrong"),null)).hasMessageContaining("another request");
         verifyNoInteractions(audit,receipts);verify(previous,never()).voidExpense(any(),any(),any());
     }
+    @Test void linkedReceiptRejectsZeroTotalAndExceedingCap() {
+        UUID receiptId = UUID.randomUUID();
+        var category = new com.possaas.modules.cashbook.entity.CashbookCategory();
+        org.springframework.test.util.ReflectionTestUtils.setField(category, "id", UUID.randomUUID());
+        restaurant.setCurrencyCode("VND");
+        when(access.create(true)).thenReturn(new CashbookAccessService.Access(actor, restaurant));
+        when(idem.key(any())).thenReturn("cap-key");
+        when(idem.fingerprint(eq(actor.userId()), any())).thenReturn("a".repeat(64));
+        when(expenses.findByRestaurantIdAndIdempotencyKey(actor.restaurantId(), "cap-key")).thenReturn(Optional.empty());
+        when(categories.findByCodeAndTypeAndActiveTrue("INGREDIENT_PURCHASE", "EXPENSE")).thenReturn(Optional.of(category));
+
+        var req = new CashbookExpenseRequests.Create("INGREDIENT_PURCHASE", new BigDecimal("100.00"), "VND", PaymentMethod.CASH, now, receiptId, null, null, null);
+        when(receipts.find(actor.restaurantId(), receiptId)).thenReturn(Optional.of(
+                new StockReceiptQuery.Receipt(receiptId, "RCV-1", "RECEIPT", "CONFIRMED", "VND", BigDecimal.ZERO)));
+        assertThatThrownBy(() -> commands.create(req, "cap-key", "127.0.0.1"))
+                .extracting("code").isEqualTo("STOCK_RECEIPT_ZERO_TOTAL");
+
+        when(receipts.find(actor.restaurantId(), receiptId)).thenReturn(Optional.of(
+                new StockReceiptQuery.Receipt(receiptId, "RCV-1", "RECEIPT", "CONFIRMED", "VND", new BigDecimal("150.00"))));
+        when(expenses.sumPostedAmountByStockDocumentId(actor.restaurantId(), receiptId)).thenReturn(new BigDecimal("60.00"));
+        assertThatThrownBy(() -> commands.create(req, "cap-key", "127.0.0.1"))
+                .extracting("code").isEqualTo("CASHBOOK_EXPENSE_EXCEEDS_RECEIPT_TOTAL");
+    }
 }

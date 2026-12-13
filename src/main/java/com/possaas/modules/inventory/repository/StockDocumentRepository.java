@@ -1,6 +1,7 @@
 package com.possaas.modules.inventory.repository;
 
 import com.possaas.modules.inventory.entity.StockDocument;
+import com.possaas.modules.inventory.entity.StockDocumentStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +14,8 @@ public interface StockDocumentRepository extends JpaRepository<StockDocument, UU
     Optional<StockDocument> findByIdAndRestaurantId(UUID id, UUID restaurantId);
 
     Optional<StockDocument> findByRestaurantIdAndIdempotencyKey(UUID restaurantId, String idempotencyKey);
+
+    boolean existsByRestaurantIdAndWarehouseIdAndStatus(UUID restaurantId, UUID warehouseId, StockDocumentStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from StockDocument d where d.id=:id and d.restaurantId=:restaurantId")

@@ -69,13 +69,27 @@ class CashbookIntegrationTest {
         assertThat(create(f,changed,"create-manual",PERMS,409).path("code").asText()).isEqualTo("CASHBOOK_IDEMPOTENCY_KEY_REUSED");
     }
 
-    @Test void linkedExpensesValidateSourceAndAllowMultipleRecordedPaymentsWithoutCap() throws Exception {
+    @Test void linkedExpensesValidateSourceEnforceReceiptCapAndReleaseOnVoid() throws Exception {
         var f=fixture(FEATURES);UUID receipt=receipt(f,"RECEIPT","CONFIRMED","VND");
         var before=sourceFacts(f,receipt);
-        var first=create(f,body("INGREDIENT_PURCHASE","800.00","VND",receipt),"link-1",PERMS,201);
-        create(f,body("INGREDIENT_PURCHASE","900.00","VND",receipt),"link-2",PERMS,201);
+        var first=create(f,body("INGREDIENT_PURCHASE","200.00","VND",receipt),"link-1",PERMS,201);
+        var second=create(f,body("INGREDIENT_PURCHASE","300.00","VND",receipt),"link-2",PERMS,201);
         assertThat(first.path("sourceCurrencyStatus").asText()).isEqualTo("KNOWN");
+        assertThat(second.path("status").asText()).isEqualTo("POSTED");
         assertThat(count(f,"cashbook_expenses")).isEqualTo(2);assertThat(sourceFacts(f,receipt)).isEqualTo(before);
+        assertThat(create(f,body("INGREDIENT_PURCHASE","0.01","VND",receipt),"link-over",PERMS,409).path("code").asText())
+                .isEqualTo("CASHBOOK_EXPENSE_EXCEEDS_RECEIPT_TOTAL");
+        postJson(f,BASE+"/"+first.path("id").asText()+"/void",Map.of("expectedVersion",first.path("version").asLong(),"reason","Điều chỉnh đợt 1"),null,PERMS,200);
+        assertThat(create(f,body("INGREDIENT_PURCHASE","200.01","VND",receipt),"link-over-after-void",PERMS,409).path("code").asText())
+                .isEqualTo("CASHBOOK_EXPENSE_EXCEEDS_RECEIPT_TOTAL");
+        create(f,body("INGREDIENT_PURCHASE","200.00","VND",receipt),"link-replacement",PERMS,201);
+        UUID zeroReceipt=receiptWithTotal(f,"RECEIPT","CONFIRMED","VND",BigDecimal.ZERO);
+        assertThat(create(f,body("INGREDIENT_PURCHASE","10.00","VND",zeroReceipt),"link-zero",PERMS,409).path("code").asText())
+                .isEqualTo("STOCK_RECEIPT_ZERO_TOTAL");
+        assertThatThrownBy(()->jdbc.update("INSERT INTO cashbook_expenses(id,restaurant_id,expense_code,category_id,amount,currency_code,payment_method,expense_at,stock_document_id,source_document_code,source_currency_code,idempotency_key,request_fingerprint,created_by,created_at,updated_at) SELECT ?,?,?,id,1,'VND','CASH',now(),?,(SELECT document_code FROM stock_documents WHERE id=?),'VND',?,?,?,now(),now() FROM cashbook_categories WHERE code='INGREDIENT_PURCHASE'",
+                UUID.randomUUID(),f.restaurant().getId(),"EXP_DB_CAP",receipt,receipt,"db-cap-key","b".repeat(64),f.userId()))
+                .hasMessageContaining("Total posted expenses cannot exceed receipt total cost")
+                .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
         UUID unknown=receipt(f,"RECEIPT","CONFIRMED",null);
         var legacy=create(f,body("INGREDIENT_PURCHASE","50.00","USD",unknown),"link-legacy",PERMS,201);
         assertThat(legacy.path("sourceCurrencyStatus").asText()).isEqualTo("UNKNOWN");
@@ -163,8 +177,11 @@ class CashbookIntegrationTest {
         next.setStartAt(NOW.minusSeconds(1));next.setEndAt(NOW.plusSeconds(86400));next.setActivatedAt(NOW);next.setPriceAmount(BigDecimal.ZERO);next.setCurrencyCode("VND");next.setFeatureSnapshot(snapshot(features));subscriptions.saveAndFlush(next);
     }
     private UUID receipt(Fixture f,String type,String status,String currency) {
+        return receiptWithTotal(f,type,status,currency,new BigDecimal("500.00"));
+    }
+    private UUID receiptWithTotal(Fixture f,String type,String status,String currency,BigDecimal totalCost) {
         UUID warehouse=UUID.randomUUID(),id=UUID.randomUUID();jdbc.update("INSERT INTO warehouses(id,restaurant_id,code,name,created_at,updated_at) VALUES(?,?,?,'Test',?,?)",warehouse,f.restaurant().getId(),"W_"+warehouse.toString().substring(0,8),Timestamp.from(NOW),Timestamp.from(NOW));
-        jdbc.update("INSERT INTO stock_documents(id,restaurant_id,warehouse_id,document_code,document_type,status,idempotency_key,creation_request_hash,created_by,confirmed_by,confirmed_at,total_cost,currency_code,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",id,f.restaurant().getId(),warehouse,"DOC_"+id.toString().substring(0,8),type,status,id.toString(),"a".repeat(64),f.userId(),status.equals("CONFIRMED")?f.userId():null,status.equals("CONFIRMED")?Timestamp.from(NOW):null,new BigDecimal("500.00"),currency,Timestamp.from(NOW),Timestamp.from(NOW));return id;
+        jdbc.update("INSERT INTO stock_documents(id,restaurant_id,warehouse_id,document_code,document_type,status,idempotency_key,creation_request_hash,created_by,confirmed_by,confirmed_at,total_cost,currency_code,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",id,f.restaurant().getId(),warehouse,"DOC_"+id.toString().substring(0,8),type,status,id.toString(),"a".repeat(64),f.userId(),status.equals("CONFIRMED")?f.userId():null,status.equals("CONFIRMED")?Timestamp.from(NOW):null,totalCost,currency,Timestamp.from(NOW),Timestamp.from(NOW));return id;
     }
     private Map<String,Object> sourceFacts(Fixture f,UUID receipt){var result=new LinkedHashMap<String,Object>();result.putAll(jdbc.queryForMap("SELECT status,total_cost,currency_code,version FROM stock_documents WHERE restaurant_id=? AND id=?",f.restaurant().getId(),receipt));for(String table:List.of("inventory_balances","inventory_transactions","payments","orders"))result.put(table,count(f,table));return result;}
     private long count(Fixture f,String table){return jdbc.queryForObject("SELECT count(*) FROM "+table+" WHERE restaurant_id=?",Long.class,f.restaurant().getId());}

@@ -71,6 +71,7 @@ class InventoryIntegrationTest {
     private static final String STOCK_DOCUMENTS = "/api/v1/inventory/stock-documents";
     private static final Set<String> ALL = Set.of("INVENTORY_VIEW", "WAREHOUSE_CREATE", "WAREHOUSE_UPDATE",
             "WAREHOUSE_DELETE", "INVENTORY_THRESHOLD_UPDATE", "INGREDIENT_UPDATE", "INGREDIENT_DELETE",
+            "MENU_UPDATE", "MENU_DELETE", "STOCK_AUDIT_MANAGE", "STOCK_AUDIT_CONFIRM",
             "INVENTORY_RECEIVE", "INVENTORY_ISSUE", "INVENTORY_ADJUST");
 
     @DynamicPropertySource
@@ -406,13 +407,14 @@ class InventoryIntegrationTest {
         Item ingredient = ingredient(owner.getRestaurantId(), "INACTIVE", "Ngừng dùng", true, true);
         String receiptBody = """
                 {"documentType":"RECEIPT","warehouseId":"%s","items":[
-                  {"ingredientId":"%s","quantity":5}
+                  {"ingredientId":"%s","quantity":5,"unitCost":10}
                 ]}
                 """.formatted(warehouse.id(), ingredient.getId());
         Result receipt = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "inactive-seed")
                 .content(receiptBody), owner, ALL).expect(201);
         call(post(STOCK_DOCUMENTS + "/" + receipt.id() + "/confirm").content(
                 "{\"expectedVersion\":" + receipt.body.at("/version").asLong() + "}"), owner, ALL).expect(200);
+        ingredient = items.findById(ingredient.getId()).orElseThrow();
         ingredient.setActive(false);
         items.saveAndFlush(ingredient);
 
@@ -435,7 +437,7 @@ class InventoryIntegrationTest {
         Item ingredient = ingredient(owner.getRestaurantId(), "DOC-RACE", "Tranh chấp", true, true);
         String receiptBody = """
                 {"documentType":"RECEIPT","warehouseId":"%s","items":[
-                  {"ingredientId":"%s","quantity":5}
+                  {"ingredientId":"%s","quantity":5,"unitCost":10}
                 ]}
                 """.formatted(warehouse.id(), ingredient.getId());
         Result receipt = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "race-receipt")
@@ -576,7 +578,18 @@ class InventoryIntegrationTest {
         confirm(owner, draftMovement(owner, warehouse.id(), ingredient.getId(), "ISSUE", "10", "0", null));
         confirm(owner, draftMovement(owner, warehouse.id(), ingredient.getId(), "RECEIPT", "5", "130", null));
         assertThat(cost(ingredient)).isEqualByComparingTo("130.00");
-        confirm(owner, draftMovement(owner, warehouse.id(), ingredient.getId(), "RECEIPT", "5", "0", null));
+        call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "receipt-zero-unconfirmed").content("""
+                {"documentType":"RECEIPT","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":5,"unitCost":0}
+                ]}
+                """.formatted(warehouse.id(), ingredient.getId())), owner, ALL)
+                .error(400, "RECEIPT_ZERO_COST_CONFIRMATION_REQUIRED");
+        Result zeroReceipt = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "receipt-zero-confirmed").content("""
+                {"documentType":"RECEIPT","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":5,"unitCost":0,"allowZeroCost":true}
+                ]}
+                """.formatted(warehouse.id(), ingredient.getId())), owner, ALL).expect(201);
+        confirm(owner, zeroReceipt);
         assertThat(cost(ingredient)).isEqualByComparingTo("65.00");
     }
 
@@ -669,6 +682,267 @@ class InventoryIntegrationTest {
         }
         confirm(owner, next);
         assertThat(cost(ingredient)).isEqualByComparingTo("110.00");
+    }
+
+    @Test
+    void receiptRequiresUnitCostAndZeroCostConfirmationAcrossCreateAddAndUpdate() throws Exception {
+        User owner = fixture(Set.of("INVENTORY_MANAGEMENT"), true);
+        Result warehouse = createWarehouse(owner, "RCV-COST");
+        Item first = ingredient(owner.getRestaurantId(), "RCV-1", "Hàng 1", true, true);
+        Item second = ingredient(owner.getRestaurantId(), "RCV-2", "Hàng 2", true, true);
+
+        call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "rcv-null-cost").content("""
+                {"documentType":"RECEIPT","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":2}
+                ]}
+                """.formatted(warehouse.id(), first.getId())), owner, ALL)
+                .error(400, "RECEIPT_UNIT_COST_REQUIRED");
+        call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "rcv-zero-no-flag").content("""
+                {"documentType":"RECEIPT","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":2,"unitCost":0}
+                ]}
+                """.formatted(warehouse.id(), first.getId())), owner, ALL)
+                .error(400, "RECEIPT_ZERO_COST_CONFIRMATION_REQUIRED");
+
+        Result draft = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "rcv-zero-allowed").content("""
+                {"documentType":"RECEIPT","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":2,"unitCost":0,"allowZeroCost":true}
+                ]}
+                """.formatted(warehouse.id(), first.getId())), owner, ALL).expect(201);
+        long version = draft.body.at("/version").asLong();
+        String lineId = draft.body.at("/items/0/id").asText();
+
+        call(post(STOCK_DOCUMENTS + "/" + draft.id() + "/items").content("""
+                {"expectedVersion":%d,"ingredientId":"%s","quantity":3}
+                """.formatted(version, second.getId())), owner, ALL)
+                .error(400, "RECEIPT_UNIT_COST_REQUIRED");
+        call(post(STOCK_DOCUMENTS + "/" + draft.id() + "/items").content("""
+                {"expectedVersion":%d,"ingredientId":"%s","quantity":3,"unitCost":0}
+                """.formatted(version, second.getId())), owner, ALL)
+                .error(400, "RECEIPT_ZERO_COST_CONFIRMATION_REQUIRED");
+        Result added = call(post(STOCK_DOCUMENTS + "/" + draft.id() + "/items").content("""
+                {"expectedVersion":%d,"ingredientId":"%s","quantity":3,"unitCost":0,"allowZeroCost":true}
+                """.formatted(version, second.getId())), owner, ALL).expect(200);
+        version = added.body.at("/version").asLong();
+
+        call(patch(STOCK_DOCUMENTS + "/" + draft.id() + "/items/" + lineId).content("""
+                {"expectedVersion":%d,"quantity":4}
+                """.formatted(version)), owner, ALL)
+                .error(400, "RECEIPT_UNIT_COST_REQUIRED");
+        call(patch(STOCK_DOCUMENTS + "/" + draft.id() + "/items/" + lineId).content("""
+                {"expectedVersion":%d,"quantity":4,"unitCost":0}
+                """.formatted(version)), owner, ALL)
+                .error(400, "RECEIPT_ZERO_COST_CONFIRMATION_REQUIRED");
+        call(patch(STOCK_DOCUMENTS + "/" + draft.id() + "/items/" + lineId).content("""
+                {"expectedVersion":%d,"quantity":4,"unitCost":0,"allowZeroCost":true}
+                """.formatted(version)), owner, ALL).expect(200);
+    }
+
+    @Test
+    void issueAndAdjustmentDefaultOmittedUnitCostFromReferenceCostAndPreserveIdempotencyReplay() throws Exception {
+        User owner = fixture(Set.of("INVENTORY_MANAGEMENT"), true);
+        Result warehouse = createWarehouse(owner, "AUTO-COST");
+        Item configured = ingredient(owner.getRestaurantId(), "CFG-1", "Có giá vốn", true, true);
+        configured.setCostPrice(new BigDecimal("45.50"));
+        configured.setCostConfigured(true);
+        configured = items.saveAndFlush(configured);
+        Item unconfigured = ingredient(owner.getRestaurantId(), "UNCFG-1", "Chưa giá vốn", true, true);
+        unconfigured.setCostPrice(BigDecimal.ZERO);
+        unconfigured.setCostConfigured(false);
+        unconfigured = items.saveAndFlush(unconfigured);
+
+        String issueBody = """
+                {"documentType":"ISSUE","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":2},
+                  {"ingredientId":"%s","quantity":3}
+                ]}
+                """.formatted(warehouse.id(), configured.getId(), unconfigured.getId());
+        Result issue = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "issue-auto-cost").content(issueBody),
+                owner, ALL).expect(201);
+        assertThat(issue.body.at("/items/0/unitCost").decimalValue()).isEqualByComparingTo("45.50");
+        assertThat(issue.body.at("/items/0/totalCost").decimalValue()).isEqualByComparingTo("91.00");
+        assertThat(issue.body.at("/items/1/unitCost").decimalValue()).isEqualByComparingTo("0.00");
+        assertThat(issue.body.at("/totalCost").decimalValue()).isEqualByComparingTo("91.00");
+
+        // Changing item cost_price must NOT break idempotency replay of the original omitted-cost request.
+        configured.setCostPrice(new BigDecimal("99.00"));
+        items.saveAndFlush(configured);
+        Result replayed = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "issue-auto-cost").content(issueBody),
+                owner, ALL).expect(201);
+        assertThat(replayed.id()).isEqualTo(issue.id());
+        assertThat(replayed.body.at("/totalCost").decimalValue()).isEqualByComparingTo("91.00");
+
+        String adjBody = """
+                {"documentType":"ADJUSTMENT","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":2,"adjustmentDirection":"INCREASE"}
+                ]}
+                """.formatted(warehouse.id(), configured.getId());
+        Result adj = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "adj-auto-cost").content(adjBody),
+                owner, ALL).expect(201);
+        assertThat(adj.body.at("/items/0/unitCost").decimalValue()).isEqualByComparingTo("99.00");
+        assertThat(adj.body.at("/totalCost").decimalValue()).isEqualByComparingTo("198.00");
+    }
+
+    @Test
+    void stockDocumentRejectsNullItemElementAmountOverflowAndExceedingOneHundredLines() throws Exception {
+        User owner = fixture(Set.of("INVENTORY_MANAGEMENT"), true);
+        Result warehouse = createWarehouse(owner, "LIMITS");
+        Item item = ingredient(owner.getRestaurantId(), "LIM-0", "Item 0", true, true);
+
+        call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "null-line").content("""
+                {"documentType":"ISSUE","warehouseId":"%s","items":[null]}
+                """.formatted(warehouse.id())), owner, ALL)
+                .error(400, "VALIDATION_ERROR");
+
+        call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "overflow-line").content("""
+                {"documentType":"RECEIPT","warehouseId":"%s","items":[
+                  {"ingredientId":"%s","quantity":1000000,"unitCost":1000000000}
+                ]}
+                """.formatted(warehouse.id(), item.getId())), owner, ALL)
+                .error(400, "STOCK_DOCUMENT_AMOUNT_OUT_OF_RANGE");
+
+        StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < 100; i++) {
+            Item next = i == 0 ? item : ingredient(owner.getRestaurantId(), "LIM-" + i, "Item " + i, true, true);
+            if (i > 0) lines.append(',');
+            lines.append("{\"ingredientId\":\"").append(next.getId()).append("\",\"quantity\":1}");
+        }
+        Item extra = ingredient(owner.getRestaurantId(), "LIM-100", "Item 100", true, true);
+        Result full = call(post(STOCK_DOCUMENTS).header("Idempotency-Key", "full-100").content(
+                "{\"documentType\":\"ISSUE\",\"warehouseId\":\"" + warehouse.id() + "\",\"items\":[" + lines + "]}"),
+                owner, ALL).expect(201);
+        assertThat(full.body.at("/lineCount").asInt()).isEqualTo(100);
+        call(post(STOCK_DOCUMENTS + "/" + full.id() + "/items").content("""
+                {"expectedVersion":%d,"ingredientId":"%s","quantity":1}
+                """.formatted(full.body.at("/version").asLong(), extra.getId())), owner, ALL)
+                .error(400, "STOCK_DOCUMENT_LINE_LIMIT_EXCEEDED");
+    }
+
+    @Test
+    void warehouseLifecycleRejectsDisableAndDeleteWhenDraftDocumentsOrActiveAuditsExist() throws Exception {
+        User owner = fixture(Set.of("INVENTORY_MANAGEMENT", "STOCK_AUDIT"), true);
+        createWarehouse(owner, "WH-DEFAULT");
+        Result secondary = createWarehouse(owner, "WH-SEC");
+        Item item = ingredient(owner.getRestaurantId(), "WH-GUARD", "Nguyên liệu", true, true);
+
+        Result draft = draftMovement(owner, secondary.id(), item.getId(), "RECEIPT", "1", "10", null);
+        call(patch(WAREHOUSES + "/" + secondary.id() + "/status").content(
+                "{\"active\":false,\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "WAREHOUSE_HAS_DRAFT_DOCUMENTS");
+        call(delete(WAREHOUSES + "/" + secondary.id()).param("expectedVersion", "0"), owner, ALL)
+                .error(409, "WAREHOUSE_HAS_DRAFT_DOCUMENTS");
+
+        call(post(STOCK_DOCUMENTS + "/" + draft.id() + "/cancel").content(
+                "{\"expectedVersion\":" + draft.body.at("/version").asLong() + "}"), owner, ALL).expect(200);
+
+        Result audit = call(post("/api/v1/inventory/audits").header("Idempotency-Key", "wh-audit-draft").content(
+                "{\"warehouseId\":\"" + secondary.id() + "\"}"), owner, ALL).expect(201);
+        call(patch(WAREHOUSES + "/" + secondary.id() + "/status").content(
+                "{\"active\":false,\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT");
+        call(delete(WAREHOUSES + "/" + secondary.id()).param("expectedVersion", "0"), owner, ALL)
+                .error(409, "WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT");
+
+        Result started = call(post("/api/v1/inventory/audits/" + audit.id() + "/start").content(
+                "{\"expectedVersion\":" + audit.body.at("/version").asLong() + "}"), owner, ALL).expect(200);
+        call(patch(WAREHOUSES + "/" + secondary.id() + "/status").content(
+                "{\"active\":false,\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT");
+        call(delete(WAREHOUSES + "/" + secondary.id()).param("expectedVersion", "0"), owner, ALL)
+                .error(409, "WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT");
+
+        call(post("/api/v1/inventory/audits/" + audit.id() + "/cancel").content(
+                "{\"expectedVersion\":" + started.body.at("/version").asLong() + "}"), owner, ALL).expect(200);
+        Result disabled = call(patch(WAREHOUSES + "/" + secondary.id() + "/status").content(
+                "{\"active\":false,\"expectedVersion\":0}"), owner, ALL).expect(200);
+        call(delete(WAREHOUSES + "/" + secondary.id()).param("expectedVersion",
+                disabled.body.at("/version").asText()), owner, ALL).expect(204);
+    }
+
+    @Test
+    void ingredientAndDirectMenuItemRejectMutationsDuringDraftDocumentOrCountingAudit() throws Exception {
+        User owner = fixture(Set.of("INVENTORY_MANAGEMENT", "STOCK_AUDIT", "MENU_MANAGEMENT"), true);
+        Result warehouse = createWarehouse(owner, "ITEM-GUARD");
+        Item ing = ingredient(owner.getRestaurantId(), "ING-G", "Nguyên liệu", true, true);
+        Item directMenu = new Item();
+        directMenu.initialize(owner.getRestaurantId(), clock.instant());
+        directMenu.setItemType(ItemType.MENU_ITEM);
+        directMenu.setSku("DIRECT-G");
+        directMenu.setName("Nước ngọt");
+        directMenu.setBaseUnit("lon");
+        directMenu.setSalePrice(new BigDecimal("20000.00"));
+        directMenu.setCostPrice(new BigDecimal("10000.00"));
+        directMenu.setCostConfigured(true);
+        directMenu.setTrackInventory(true);
+        directMenu.setRecipeEnabled(false);
+        directMenu.setActive(true);
+        directMenu.setAvailabilityStatus(AvailabilityStatus.AVAILABLE);
+        directMenu = items.saveAndFlush(directMenu);
+
+        Result draft = draftMovement(owner, warehouse.id(), ing.getId(), "RECEIPT", "2", "10", null);
+        call(patch("/api/v1/menu/ingredients/" + ing.getId()).content(
+                "{\"baseUnit\":\"kg\",\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "INGREDIENT_HAS_DRAFT_DOCUMENTS");
+        call(patch("/api/v1/menu/ingredients/" + ing.getId()).content(
+                "{\"trackInventory\":false,\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "INGREDIENT_HAS_DRAFT_DOCUMENTS");
+        call(patch("/api/v1/menu/ingredients/" + ing.getId() + "/status").content(
+                "{\"active\":false,\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "INGREDIENT_HAS_DRAFT_DOCUMENTS");
+        call(delete("/api/v1/menu/ingredients/" + ing.getId()).param("expectedVersion", "0"), owner, ALL)
+                .error(409, "INGREDIENT_HAS_DRAFT_DOCUMENTS");
+        call(post(STOCK_DOCUMENTS + "/" + draft.id() + "/cancel").content(
+                "{\"expectedVersion\":" + draft.body.at("/version").asLong() + "}"), owner, ALL).expect(200);
+
+        Result audit = call(post("/api/v1/inventory/audits").header("Idempotency-Key", "item-guard-audit").content(
+                "{\"warehouseId\":\"" + warehouse.id() + "\"}"), owner, ALL).expect(201);
+        call(post("/api/v1/inventory/audits/" + audit.id() + "/start").content(
+                "{\"expectedVersion\":" + audit.body.at("/version").asLong() + "}"), owner, ALL).expect(200);
+
+        call(patch("/api/v1/menu/ingredients/" + ing.getId()).content(
+                "{\"baseUnit\":\"kg\",\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "INGREDIENT_IN_ACTIVE_STOCK_AUDIT");
+        call(patch("/api/v1/menu/ingredients/" + ing.getId()).content(
+                "{\"trackInventory\":false,\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "INGREDIENT_IN_ACTIVE_STOCK_AUDIT");
+        call(delete("/api/v1/menu/ingredients/" + ing.getId()).param("expectedVersion", "0"), owner, ALL)
+                .error(409, "INGREDIENT_IN_ACTIVE_STOCK_AUDIT");
+
+        call(patch("/api/v1/menu/items/" + directMenu.getId()).content(
+                "{\"baseUnit\":\"chai\",\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "STOCK_ITEM_UNIT_CHANGE_NOT_ALLOWED");
+        call(patch("/api/v1/menu/items/" + directMenu.getId()).content(
+                "{\"trackInventory\":false,\"expectedVersion\":0}"), owner, ALL)
+                .error(409, "STOCK_TRACKING_CHANGE_NOT_ALLOWED");
+        call(delete("/api/v1/menu/items/" + directMenu.getId()).param("expectedVersion", "0"), owner, ALL)
+                .error(409, "STOCK_ITEM_DELETE_NOT_ALLOWED");
+    }
+
+    @Test
+    void lowStockPaginationAcrossMultipleWarehousesIsDeterministic() throws Exception {
+        User owner = fixture(Set.of("INVENTORY_MANAGEMENT", "LOW_STOCK_ALERT"), true);
+        Result first = createWarehouse(owner, "LOW-A");
+        Result second = createWarehouse(owner, "LOW-B");
+        Item item = ingredient(owner.getRestaurantId(), "LOW-MULTI", "Đường", true, true);
+
+        call(patch(WAREHOUSES + "/" + first.id() + "/balances/" + item.getId() + "/threshold")
+                .content("{\"minQuantity\":5}"), owner, ALL).expect(200);
+        call(patch(WAREHOUSES + "/" + second.id() + "/balances/" + item.getId() + "/threshold")
+                .content("{\"minQuantity\":5}"), owner, ALL).expect(200);
+
+        Result page0 = call(get("/api/v1/inventory/low-stock")
+                .param("sortBy", "ingredientName").param("direction", "asc").param("size", "1").param("page", "0"),
+                owner, ALL).expect(200);
+        Result page1 = call(get("/api/v1/inventory/low-stock")
+                .param("sortBy", "ingredientName").param("direction", "asc").param("size", "1").param("page", "1"),
+                owner, ALL).expect(200);
+
+        assertThat(page0.body.at("/totalElements").asInt()).isEqualTo(2);
+        assertThat(page1.body.at("/totalElements").asInt()).isEqualTo(2);
+        String wh0 = page0.body.at("/content/0/warehouseId").asText();
+        String wh1 = page1.body.at("/content/0/warehouseId").asText();
+        assertThat(Set.of(wh0, wh1)).containsExactlyInAnyOrder(first.id().toString(), second.id().toString());
+        assertThat(wh0).isLessThan(wh1);
     }
 
     private BigDecimal cost(Item ingredient) {

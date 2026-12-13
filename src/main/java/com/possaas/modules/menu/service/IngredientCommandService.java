@@ -73,6 +73,8 @@ public class IngredientCommandService {
                 requireNoReservations(actor.restaurantId(), ingredientId);
                 recipeDependencies.requireIngredientUnitChangeAllowed(actor.restaurantId(), ingredientId);
                 requireNoStock(actor.restaurantId(), ingredientId);
+                requireNoDraftDocuments(actor.restaurantId(), ingredientId);
+                requireNoActiveStockAudits(actor.restaurantId(), ingredientId);
             }
             ingredient.setBaseUnit(baseUnit);
         }
@@ -84,6 +86,8 @@ public class IngredientCommandService {
         if (Boolean.FALSE.equals(request.trackInventory()) && ingredient.isTrackInventory()) {
             requireNoReservations(actor.restaurantId(), ingredientId);
             requireNoStock(actor.restaurantId(), ingredientId);
+            requireNoDraftDocuments(actor.restaurantId(), ingredientId);
+            requireNoActiveStockAudits(actor.restaurantId(), ingredientId);
         }
         if (request.trackInventory() != null)
             ingredient.setTrackInventory(request.trackInventory());
@@ -103,6 +107,7 @@ public class IngredientCommandService {
         if (!request.active()) {
             requireNoReservations(actor.restaurantId(), ingredientId);
             recipeDependencies.requireIngredientNotUsed(actor.restaurantId(), ingredientId);
+            requireNoDraftDocuments(actor.restaurantId(), ingredientId);
         }
         Map<String, Object> before = audit.snapshot(ingredient);
         lifecycle.changeActive(ingredient, request.active());
@@ -120,6 +125,8 @@ public class IngredientCommandService {
         requireNoReservations(actor.restaurantId(), ingredientId);
         recipeDependencies.requireIngredientNotUsed(actor.restaurantId(), ingredientId);
         requireNoStock(actor.restaurantId(), ingredientId);
+        requireNoDraftDocuments(actor.restaurantId(), ingredientId);
+        requireNoActiveStockAudits(actor.restaurantId(), ingredientId);
         Map<String, Object> before = audit.snapshot(ingredient);
         lifecycle.softDelete(ingredient, clock.instant());
         persist(actor, ingredient, "INGREDIENT_DELETED", before, ipAddress);
@@ -143,5 +150,17 @@ public class IngredientCommandService {
         if (inventoryStock.hasReservations(restaurantId, ingredientId))
             throw new BusinessException(HttpStatus.CONFLICT, "INGREDIENT_HAS_RESERVATIONS",
                     "Ingredient has reservations for submitted order items");
+    }
+
+    private void requireNoDraftDocuments(UUID restaurantId, UUID ingredientId) {
+        if (inventoryStock.hasDraftDocuments(restaurantId, ingredientId))
+            throw new BusinessException(HttpStatus.CONFLICT, "INGREDIENT_HAS_DRAFT_DOCUMENTS",
+                    "Ingredient is referenced by draft stock documents");
+    }
+
+    private void requireNoActiveStockAudits(UUID restaurantId, UUID ingredientId) {
+        if (inventoryStock.hasActiveStockAudits(restaurantId, ingredientId))
+            throw new BusinessException(HttpStatus.CONFLICT, "INGREDIENT_IN_ACTIVE_STOCK_AUDIT",
+                    "Ingredient is included in an active stock audit");
     }
 }

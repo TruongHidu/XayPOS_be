@@ -17,7 +17,8 @@ public class MenuStockTrackingPolicy {
     }
     public void requireIdle(Item item, String code) {
         UUID tenant=item.getRestaurantId(), id=item.getId();
-        if(usage.hasNonZeroStock(tenant,id) || usage.hasReservations(tenant,id) || usage.hasDraftDocuments(tenant,id))
-            throw new ConflictException(code,"Item still has stock, reservations or draft stock documents");
+        if(usage.hasNonZeroStock(tenant,id) || usage.hasReservations(tenant,id)
+                || usage.hasDraftDocuments(tenant,id) || usage.hasActiveStockAudits(tenant,id))
+            throw new ConflictException(code,"Item still has stock, reservations, draft stock documents or active stock audits");
     }
 }

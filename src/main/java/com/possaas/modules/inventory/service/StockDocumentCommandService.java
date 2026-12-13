@@ -4,12 +4,14 @@ import com.possaas.common.exception.BusinessException;
 import com.possaas.common.exception.ConflictException;
 import com.possaas.common.exception.ResourceNotFoundException;
 import com.possaas.common.security.CurrentUser;
+import com.possaas.modules.inventory.application.port.IngredientReferenceCostWriter;
 import com.possaas.modules.inventory.application.port.TrackedIngredientCatalog;
 import com.possaas.modules.inventory.dto.StockDocumentDetailResponse;
 import com.possaas.modules.inventory.dto.StockDocumentRequests;
 import com.possaas.modules.inventory.entity.StockDocument;
 import com.possaas.modules.inventory.entity.StockDocumentItem;
 import com.possaas.modules.inventory.entity.StockDocumentStatus;
+import com.possaas.modules.inventory.entity.StockDocumentType;
 import com.possaas.modules.inventory.repository.StockDocumentItemRepository;
 import com.possaas.modules.inventory.repository.StockDocumentRepository;
 import java.math.BigDecimal;
@@ -34,6 +36,7 @@ public class StockDocumentCommandService {
     private final StockDocumentRepository documents;
     private final StockDocumentItemRepository items;
     private final TrackedIngredientCatalog ingredients;
+    private final IngredientReferenceCostWriter referenceCosts;
     private final StockDocumentLifecyclePolicy lifecycle;
     private final StockDocumentPermissionPolicy permissions;
     private final StockDocumentValidationPolicy validation;
@@ -77,9 +80,16 @@ public class StockDocumentCommandService {
         if (!request.safeItems().isEmpty()) {
             var snapshots = ingredients.requireTrackedBatch(actor.restaurantId(),
                     request.safeItems().stream().map(StockDocumentRequests.Line::stockItemId).toList());
+            Map<UUID, IngredientReferenceCostWriter.ReferenceCost> defaultCosts =
+                    request.documentType() == StockDocumentType.RECEIPT
+                            ? Map.of()
+                            : loadDefaultCosts(actor.restaurantId(), request.safeItems().stream()
+                                    .filter(line -> line.unitCost() == null)
+                                    .map(StockDocumentRequests.Line::stockItemId).toList());
             List<StockDocumentItem> created = request.safeItems().stream().map(line -> itemFactory.create(document,
-                    requireLegacy(line.ingredientId(), snapshots.get(line.stockItemId())), line.quantity(), line.unitCost(),
-                    line.adjustmentDirection(), line.note())).toList();
+                    requireLegacy(line.ingredientId(), snapshots.get(line.stockItemId())), line.quantity(),
+                    resolvedUnitCost(document.getDocumentType(), line.unitCost(), defaultCosts.get(line.stockItemId())),
+                    line.zeroCostAllowed(), line.adjustmentDirection(), line.note())).toList();
             items.saveAllAndFlush(created);
             recalculate(document, created);
         }
@@ -109,12 +119,16 @@ public class StockDocumentCommandService {
             String ipAddress) {
         CurrentUser actor = access.mutationActor();
         StockDocument document = mutable(actor, documentId, request.expectedVersion());
+        validation.requireLineCapacity(document.getLineCount());
         if (items.existsByRestaurantIdAndStockDocumentIdAndIngredientId(
                 actor.restaurantId(), documentId, request.stockItemId()))
             throw new ConflictException("DUPLICATE_STOCK_DOCUMENT_ITEM", "Ingredient already exists in document");
         var ingredient = requireLegacy(request.ingredientId(), ingredients.requireTracked(actor.restaurantId(), request.stockItemId()));
-        StockDocumentItem item = itemFactory.create(document, ingredient, request.quantity(), request.unitCost(),
-                request.adjustmentDirection(), request.note());
+        BigDecimal unitCost = resolvedUnitCost(document.getDocumentType(), request.unitCost(),
+                document.getDocumentType() == StockDocumentType.RECEIPT || request.unitCost() != null
+                        ? null : loadDefaultCosts(actor.restaurantId(), List.of(ingredient.id())).get(ingredient.id()));
+        StockDocumentItem item = itemFactory.create(document, ingredient, request.quantity(), unitCost,
+                request.zeroCostAllowed(), request.adjustmentDirection(), request.note());
         items.saveAndFlush(item);
         recalculate(document, loadItems(document));
         documents.saveAndFlush(document);
@@ -128,8 +142,11 @@ public class StockDocumentCommandService {
         StockDocument document = mutable(actor, documentId, request.expectedVersion());
         StockDocumentItem item = requireItem(actor.restaurantId(), documentId, itemId);
         Map<String, Object> before = itemAudit(item);
-        boolean changed = itemFactory.update(document, item, request.quantity(), request.unitCost(),
-                request.adjustmentDirection(), request.note());
+        BigDecimal unitCost = resolvedUnitCost(document.getDocumentType(), request.unitCost(),
+                document.getDocumentType() == StockDocumentType.RECEIPT || request.unitCost() != null
+                        ? null : loadDefaultCosts(actor.restaurantId(), List.of(item.getIngredientId())).get(item.getIngredientId()));
+        boolean changed = itemFactory.update(document, item, request.quantity(), unitCost,
+                request.zeroCostAllowed(), request.adjustmentDirection(), request.note());
         if (!changed) return response(document);
         items.saveAndFlush(item);
         recalculate(document, loadItems(document));
@@ -196,11 +213,23 @@ public class StockDocumentCommandService {
         return document;
     }
 
+    private Map<UUID, IngredientReferenceCostWriter.ReferenceCost> loadDefaultCosts(UUID restaurantId, List<UUID> itemIds) {
+        if (itemIds.isEmpty()) return Map.of();
+        return referenceCosts.lockReferenceCostStates(restaurantId, itemIds);
+    }
+
+    private static BigDecimal resolvedUnitCost(StockDocumentType type, BigDecimal requested,
+            IngredientReferenceCostWriter.ReferenceCost referenceCost) {
+        if (type == StockDocumentType.RECEIPT || requested != null) return requested;
+        return referenceCost != null && referenceCost.configured() ? referenceCost.price() : new BigDecimal("0.00");
+    }
+
     private void recalculate(StockDocument document, List<StockDocumentItem> values) {
         BigDecimal quantity = values.stream().map(StockDocumentItem::getQuantity)
                 .reduce(new BigDecimal("0.000"), BigDecimal::add).setScale(3);
         BigDecimal cost = values.stream().map(StockDocumentItem::getTotalCost)
                 .reduce(new BigDecimal("0.00"), BigDecimal::add).setScale(2);
+        validation.documentTotals(values.size(), quantity, cost);
         document.updateTotals(values.size(), quantity, cost, clock.instant());
     }
 

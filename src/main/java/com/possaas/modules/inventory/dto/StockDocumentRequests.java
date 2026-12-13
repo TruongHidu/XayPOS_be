@@ -18,7 +18,7 @@ public final class StockDocumentRequests {
             @NotNull StockDocumentType documentType,
             @NotNull UUID warehouseId,
             @Size(max = 2000) String note,
-            @Size(max = 100) List<@Valid Line> items) {
+            @Size(max = 100) List<@NotNull @Valid Line> items) {
         public List<Line> safeItems() { return items == null ? List.of() : items; }
     }
 
@@ -30,9 +30,15 @@ public final class StockDocumentRequests {
             BigDecimal quantity,
             @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal unitCost,
             AdjustmentDirection adjustmentDirection,
-            @Size(max = 1000) String note, UUID itemId) {
-        public Line(UUID ingredientId,BigDecimal quantity,BigDecimal unitCost,AdjustmentDirection adjustmentDirection,String note) {this(ingredientId,quantity,unitCost,adjustmentDirection,note,null);}
-        public UUID stockItemId() { return stockReference(ingredientId,itemId); }
+            @Size(max = 1000) String note, UUID itemId, Boolean allowZeroCost) {
+        public Line(UUID ingredientId, BigDecimal quantity, BigDecimal unitCost, AdjustmentDirection adjustmentDirection, String note) {
+            this(ingredientId, quantity, unitCost, adjustmentDirection, note, null, null);
+        }
+        public Line(UUID ingredientId, BigDecimal quantity, BigDecimal unitCost, AdjustmentDirection adjustmentDirection, String note, UUID itemId) {
+            this(ingredientId, quantity, unitCost, adjustmentDirection, note, itemId, null);
+        }
+        public UUID stockItemId() { return stockReference(ingredientId, itemId); }
+        public boolean zeroCostAllowed() { return Boolean.TRUE.equals(allowZeroCost); }
     }
 
     public record AddItem(
@@ -42,9 +48,15 @@ public final class StockDocumentRequests {
             BigDecimal quantity,
             @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal unitCost,
             AdjustmentDirection adjustmentDirection,
-            @Size(max = 1000) String note, UUID itemId) {
-        public AddItem(Long version,UUID legacy,BigDecimal quantity,BigDecimal cost,AdjustmentDirection direction,String note) {this(version,legacy,quantity,cost,direction,note,null);}
-        public UUID stockItemId() {return stockReference(ingredientId,itemId);}
+            @Size(max = 1000) String note, UUID itemId, Boolean allowZeroCost) {
+        public AddItem(Long version, UUID legacy, BigDecimal quantity, BigDecimal cost, AdjustmentDirection direction, String note) {
+            this(version, legacy, quantity, cost, direction, note, null, null);
+        }
+        public AddItem(Long version, UUID legacy, BigDecimal quantity, BigDecimal cost, AdjustmentDirection direction, String note, UUID itemId) {
+            this(version, legacy, quantity, cost, direction, note, itemId, null);
+        }
+        public UUID stockItemId() { return stockReference(ingredientId, itemId); }
+        public boolean zeroCostAllowed() { return Boolean.TRUE.equals(allowZeroCost); }
     }
 
     public record UpdateItem(
@@ -53,7 +65,12 @@ public final class StockDocumentRequests {
             BigDecimal quantity,
             @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal unitCost,
             AdjustmentDirection adjustmentDirection,
-            @Size(max = 1000) String note) {}
+            @Size(max = 1000) String note, Boolean allowZeroCost) {
+        public UpdateItem(Long expectedVersion, BigDecimal quantity, BigDecimal unitCost, AdjustmentDirection adjustmentDirection, String note) {
+            this(expectedVersion, quantity, unitCost, adjustmentDirection, note, null);
+        }
+        public boolean zeroCostAllowed() { return Boolean.TRUE.equals(allowZeroCost); }
+    }
 
     private static UUID stockReference(UUID legacy,UUID item) {
         if((legacy==null && item==null) || (legacy!=null && item!=null && !legacy.equals(item)))

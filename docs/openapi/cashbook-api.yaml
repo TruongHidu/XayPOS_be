@@ -362,7 +362,7 @@ paths:
       tags:
         - "Cashbook"
       summary: "Record a paid expense"
-      description: "Requires CASHBOOK_CREATE + DETAIL_REPORT. Linked receipt additionally requires INVENTORY_VIEW + INVENTORY_MANAGEMENT. One-step POSTED; receipt link is provenance, not debt settlement. Source must be same-tenant CONFIRMED RECEIPT. No stock/payment side effects."
+      description: "Requires CASHBOOK_CREATE + DETAIL_REPORT. Linked receipt additionally requires INVENTORY_VIEW + INVENTORY_MANAGEMENT. One-step POSTED; source must be same-tenant CONFIRMED RECEIPT with totalCost > 0 (409 STOCK_RECEIPT_ZERO_TOTAL) and total POSTED linked expenses must not exceed receipt totalCost (409 CASHBOOK_EXPENSE_EXCEEDS_RECEIPT_TOTAL; VOIDED expenses do not count toward the cap). No stock/payment side effects."
       parameters:
         - name: "Idempotency-Key"
           in: "header"

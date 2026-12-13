@@ -20,7 +20,8 @@ public class StockDocumentRequestHasher {
                 .sorted(Comparator.comparing(line -> line.stockItemId().toString()))
                 .forEach(line -> normalized.append(line.stockItemId()).append(':')
                         .append(number(line.quantity())).append(':')
-                        .append(number(line.unitCost())).append(':')
+                        .append(nullableNumber(line.unitCost())).append(':')
+                        .append(line.zeroCostAllowed()).append(':')
                         .append(line.adjustmentDirection()).append(':')
                         .append(text(line.note())).append('|'));
         try {
@@ -34,5 +35,8 @@ public class StockDocumentRequestHasher {
     private static String text(String value) { return value == null ? "" : value.trim(); }
     private static String number(BigDecimal value) {
         return value == null ? "0" : value.stripTrailingZeros().toPlainString();
+    }
+    private static String nullableNumber(BigDecimal value) {
+        return value == null ? "NULL" : value.stripTrailingZeros().toPlainString();
     }
 }

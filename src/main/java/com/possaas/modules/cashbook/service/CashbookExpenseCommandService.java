@@ -45,6 +45,12 @@ public class CashbookExpenseCommandService {
                 throw new ConflictException("INVALID_STOCK_RECEIPT_LINK","Only a confirmed receipt can be linked");
             if(source.currencyCode()!=null&&!currency.equals(source.currencyCode()))
                 throw new ConflictException("STOCK_RECEIPT_CURRENCY_MISMATCH","Expense and receipt currencies must match");
+            if(source.totalCost()==null||source.totalCost().signum()<=0)
+                throw new ConflictException("STOCK_RECEIPT_ZERO_TOTAL","Cannot link an expense to a zero-total stock receipt");
+            var postedSum=expenses.sumPostedAmountByStockDocumentId(actor.restaurantId(),r.stockDocumentId());
+            if(postedSum==null) postedSum=java.math.BigDecimal.ZERO;
+            if(postedSum.add(r.amount()).compareTo(source.totalCost())>0)
+                throw new ConflictException("CASHBOOK_EXPENSE_EXCEEDS_RECEIPT_TOTAL","Total posted expenses cannot exceed receipt total cost");
         }
         var expense=new CashbookExpense(actor.restaurantId(),category.getId(),r.amount(),currency,r.paymentMethod(),r.expenseAt(),r.stockDocumentId(),
             source==null?null:source.documentCode(),source==null?null:source.currencyCode(),r.referenceNo(),r.payeeName(),r.note(),key,hash,actor.userId(),now);

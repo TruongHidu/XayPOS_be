@@ -62,7 +62,7 @@ class FlywayCleanMigrationIntegrationTest {
 
             flyway.migrate();
 
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("53");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("54");
             assertThat(countTables(schema)).isEqualTo(49);
             assertThat(columnExists(schema, "packages", "purchasable")).isTrue();
             assertThat(indexExists(schema, "ix_packages_active_purchasable")).isTrue();

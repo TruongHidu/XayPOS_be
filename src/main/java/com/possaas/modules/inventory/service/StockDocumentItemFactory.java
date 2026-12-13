@@ -22,11 +22,19 @@ public class StockDocumentItemFactory {
 
     public StockDocumentItem create(StockDocument document, TrackedIngredientSnapshot ingredient,
             BigDecimal quantity, BigDecimal unitCost, AdjustmentDirection direction, String note) {
+        return create(document, ingredient, quantity, unitCost, false, direction, note);
+    }
+
+    public StockDocumentItem create(StockDocument document, TrackedIngredientSnapshot ingredient,
+            BigDecimal quantity, BigDecimal unitCost, boolean allowZeroCost, AdjustmentDirection direction, String note) {
         requireIngredientAllowed(document.getDocumentType(), ingredient);
+        BigDecimal normalizedQuantity = validation.quantity(quantity);
+        BigDecimal normalizedCost = resolveCost(document.getDocumentType(), unitCost, allowZeroCost);
+        validation.lineTotal(normalizedQuantity, normalizedCost);
         StockDocumentItem item = new StockDocumentItem();
         item.initialize(document.getRestaurantId(), document.getId(), ingredient.id(), ingredient.sku(),
-                ingredient.name(), ingredient.baseUnit(), validation.quantity(quantity), direction,
-                validation.cost(unitCost), validation.note(note), clock.instant());
+                ingredient.name(), ingredient.baseUnit(), normalizedQuantity, direction,
+                normalizedCost, validation.note(note), clock.instant());
         item.captureItemType(ingredient.itemType());
         strategies.get(document.getDocumentType()).validateLine(item);
         return item;
@@ -34,8 +42,14 @@ public class StockDocumentItemFactory {
 
     public boolean update(StockDocument document, StockDocumentItem item, BigDecimal quantity,
             BigDecimal unitCost, AdjustmentDirection direction, String note) {
+        return update(document, item, quantity, unitCost, false, direction, note);
+    }
+
+    public boolean update(StockDocument document, StockDocumentItem item, BigDecimal quantity,
+            BigDecimal unitCost, boolean allowZeroCost, AdjustmentDirection direction, String note) {
         BigDecimal normalizedQuantity = validation.quantity(quantity);
-        BigDecimal normalizedCost = validation.cost(unitCost);
+        BigDecimal normalizedCost = resolveCost(document.getDocumentType(), unitCost, allowZeroCost);
+        validation.lineTotal(normalizedQuantity, normalizedCost);
         String normalizedNote = validation.note(note);
         StockDocumentItem probe = new StockDocumentItem();
         probe.initialize(document.getRestaurantId(), document.getId(), item.getIngredientId(),
@@ -43,6 +57,12 @@ public class StockDocumentItemFactory {
                 direction, normalizedCost, normalizedNote, clock.instant());
         strategies.get(document.getDocumentType()).validateLine(probe);
         return item.update(normalizedQuantity, direction, normalizedCost, normalizedNote, clock.instant());
+    }
+
+    private BigDecimal resolveCost(StockDocumentType type, BigDecimal unitCost, boolean allowZeroCost) {
+        return type == StockDocumentType.RECEIPT
+                ? validation.receiptCost(unitCost, allowZeroCost)
+                : validation.cost(unitCost);
     }
 
     public void requireIngredientAllowed(StockDocumentType type, TrackedIngredientSnapshot ingredient) {

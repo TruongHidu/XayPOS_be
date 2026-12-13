@@ -11,6 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class CashbookStockReceiptAdapter implements StockReceiptQuery {
     private final StockDocumentRepository documents;
     public Optional<Receipt> find(UUID restaurantId,UUID id) {
-        return documents.findByIdAndRestaurantId(id,restaurantId).map(d->new Receipt(d.getId(),d.getDocumentCode(),d.getDocumentType().name(),d.getStatus().name(),d.getCurrencyCode()));
+        return documents.findByIdAndRestaurantId(id,restaurantId).map(d->new Receipt(d.getId(),d.getDocumentCode(),d.getDocumentType().name(),d.getStatus().name(),d.getCurrencyCode(),d.getTotalCost()));
     }
 }

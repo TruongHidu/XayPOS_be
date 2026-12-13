@@ -141,7 +141,7 @@ public class InventoryBalanceQueryRepository {
         if (!"asc".equalsIgnoreCase(direction) && !"desc".equalsIgnoreCase(direction))
             throw invalidSearch("Unsupported direction");
         return " ORDER BY " + SORT_COLUMNS.get(sortBy) + " " + direction.toUpperCase()
-                + " NULLS LAST, i.id ASC";
+                + " NULLS LAST, w.id ASC, i.id ASC";
     }
 
     private static InventoryBalanceResponse map(ResultSet rs) throws SQLException {

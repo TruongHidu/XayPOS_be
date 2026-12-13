@@ -176,8 +176,14 @@ class StockAuditIntegrationTest {
     @ParameterizedTest @ValueSource(strings={"tracking","unit","delete"})
     void sourceEligibilityOrUnitChangesAreStaleButSnapshotRemainsReadable(String action)throws Exception {
         var audit=countAll(start(create()).expect(200),"0");long version=items.findById(ingredient.getId()).orElseThrow().getVersion();String item="/api/v1/menu/ingredients/"+ingredient.getId();
-        if(action.equals("delete"))call(delete(item).param("expectedVersion",String.valueOf(version)),null,ALL).expect(204);
-        else call(patch(item),Map.of("expectedVersion",version,action.equals("unit")?"baseUnit":"trackInventory",action.equals("unit")?"kg":false),ALL).expect(200);
+        if(action.equals("delete")) {
+            call(delete(item).param("expectedVersion",String.valueOf(version)),null,ALL).error(409,"INGREDIENT_IN_ACTIVE_STOCK_AUDIT");
+            jdbc.update("update items set deleted_at=now(),is_active=false where id=?",ingredient.getId());
+        } else {
+            call(patch(item),Map.of("expectedVersion",version,action.equals("unit")?"baseUnit":"trackInventory",action.equals("unit")?"kg":false),ALL).error(409,"INGREDIENT_IN_ACTIVE_STOCK_AUDIT");
+            if(action.equals("unit")) jdbc.update("update items set base_unit='kg' where id=?",ingredient.getId());
+            else jdbc.update("update items set track_inventory=false where id=?",ingredient.getId());
+        }
         confirm(audit).error(409,"STOCK_AUDIT_SNAPSHOT_STALE");assertThat(row(audit,ingredient.getId()).path("unit").asText()).isEqualTo("g");
     }
     @Test void thresholdAndCostChangesAndOutsideScopeMovementsDoNotMakeStale()throws Exception {
@@ -199,8 +205,13 @@ class StockAuditIntegrationTest {
     @ParameterizedTest @ValueSource(strings={"inactive","deleted"})
     void warehouseChangesRejectConfirmButAllowHistoricalReadAndCancel(String mode)throws Exception {
         UUID main=warehouse;warehouse=call(post(WH),Map.of("code","OTHER","name","Other"),ALL).expect(201).id();var audit=countAll(start(create()).expect(200),"0");
-        if(mode.equals("deleted"))call(delete(WH+"/"+warehouse).param("expectedVersion","0"),null,ALL).expect(204);
-        else call(patch(WH+"/"+warehouse+"/status"),Map.of("expectedVersion",0,"active",false),ALL).expect(200);
+        if(mode.equals("deleted")) {
+            call(delete(WH+"/"+warehouse).param("expectedVersion","0"),null,ALL).error(409,"WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT");
+            jdbc.update("update warehouses set is_active=false,is_default=false,deleted_at=now() where id=?",warehouse);
+        } else {
+            call(patch(WH+"/"+warehouse+"/status"),Map.of("expectedVersion",0,"active",false),ALL).error(409,"WAREHOUSE_HAS_ACTIVE_STOCK_AUDIT");
+            jdbc.update("update warehouses set is_active=false where id=?",warehouse);
+        }
         detail(audit).expect(200);sheet(audit).expect(200);confirm(audit).error(409,"WAREHOUSE_INACTIVE");cancel(audit).expect(200);warehouse=main;
     }
     @Test void confirmedIsTerminalAndScopeCannotBeAddedOrDeleted()throws Exception {
