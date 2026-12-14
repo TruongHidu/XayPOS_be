@@ -32,6 +32,10 @@ public class CashbookExpenseQueryRepository {
     public Optional<CashbookExpenseResponse> detail(UUID tenant,UUID id) {
         return jdbc.query(SELECT+" WHERE e.restaurant_id=:tenant AND e.id=:id",new MapSqlParameterSource("tenant",tenant).addValue("id",id),(rs,n)->map(rs)).stream().findFirst();
     }
+    public List<CashbookExpenseResponse> listByStockDocument(UUID tenant,UUID stockDocumentId) {
+        return jdbc.query(SELECT+" WHERE e.restaurant_id=:tenant AND e.stock_document_id=:stockDocumentId ORDER BY e.expense_at DESC,e.created_at DESC,e.id DESC",
+            new MapSqlParameterSource("tenant",tenant).addValue("stockDocumentId",stockDocumentId),(rs,n)->map(rs));
+    }
     public long count(CashbookQueryContext c,CashbookReadRequests.Expenses f,String status) {
         return jdbc.queryForObject("SELECT count(*) FROM cashbook_expenses e JOIN cashbook_categories c ON c.id=e.category_id "+MATCHING,parameters(c,f,status),Long.class);
     }

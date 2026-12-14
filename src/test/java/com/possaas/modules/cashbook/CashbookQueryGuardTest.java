@@ -22,6 +22,8 @@ class CashbookQueryGuardTest {
         assertThatThrownBy(()->queries.expense(UUID.randomUUID())).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(()->queries.expenses(new CashbookReadRequests.Expenses(null,null,null,null,null,null,null,null,null),page)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(()->queries.receipts(new CashbookReadRequests.Receipts(null,null,null,null,null,null),page)).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(()->queries.receiptPayments(UUID.randomUUID())).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(()->queries.receiptPaymentSummaries(java.util.List.of(UUID.randomUUID().toString()))).isInstanceOf(AccessDeniedException.class);
         verifyNoInteractions(ranges,filters,entries,expenses,receipts);
     }
 }

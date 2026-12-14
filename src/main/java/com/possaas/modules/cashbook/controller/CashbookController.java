@@ -57,5 +57,14 @@ public class CashbookController {
         @Valid @ModelAttribute CashbookReadRequests.Receipts filter,@Valid @ModelAttribute CashbookReadRequests.Page page) {
         return ok(queries.receipts(filter,page));
     }
+    @GetMapping("/stock-receipts/{stockDocumentId}/payments") @PreAuthorize("hasAuthority('CASHBOOK_VIEW') and hasAuthority('INVENTORY_VIEW')")
+    public ResponseEntity<CashbookStockReceiptPaymentsResponse> receiptPayments(@PathVariable UUID stockDocumentId) {
+        return ok(queries.receiptPayments(stockDocumentId));
+    }
+    @GetMapping("/stock-receipts/payment-summaries") @PreAuthorize("hasAuthority('CASHBOOK_VIEW') and hasAuthority('INVENTORY_VIEW')")
+    public ResponseEntity<CashbookStockReceiptPaymentSummariesResponse> receiptPaymentSummaries(
+        @RequestParam(name="stockDocumentIds",required=false) List<String> stockDocumentIds) {
+        return ok(queries.receiptPaymentSummaries(stockDocumentIds));
+    }
     private static <T> ResponseEntity<T> ok(T body) {return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);}
 }

@@ -24,5 +24,15 @@ public class CashbookRangePolicy {
             to.plusDays(1).atStartOfDay(zone).toInstant(),currency,clock.instant());}
         catch(DateTimeException ex) {throw bad("INVALID_CASHBOOK_DATE_RANGE","Date range is unsupported");}
     }
+    public RestaurantContext restaurantContext(Restaurant restaurant) {
+        ZoneId zone;
+        try {zone=ZoneId.of(restaurant.getTimezone());}
+        catch(DateTimeException|NullPointerException ex) {throw new BusinessException(HttpStatus.CONFLICT,"INVALID_CASHBOOK_TIMEZONE","Restaurant timezone is invalid");}
+        String currency=restaurant.getCurrencyCode()==null?"":restaurant.getCurrencyCode().trim().toUpperCase(Locale.ROOT);
+        try {if(!currency.matches("[A-Z]{3}")) throw new IllegalArgumentException(); Currency.getInstance(currency);}
+        catch(IllegalArgumentException ex) {throw bad("INVALID_CASHBOOK_CURRENCY","Currency must be a valid ISO code");}
+        return new RestaurantContext(zone.getId(),currency);
+    }
+    public record RestaurantContext(String timezone,String currencyCode) {}
     private static BusinessException bad(String code,String message) {return new BusinessException(HttpStatus.BAD_REQUEST,code,message);}
 }

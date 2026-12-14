@@ -1,10 +1,18 @@
 package com.possaas.modules.cashbook;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import com.possaas.modules.cashbook.repository.CashbookReceiptQueryRepository;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -93,6 +101,7 @@ class CashbookQueryIntegrationTest {
     @Autowired RestaurantRepository restaurants;
     @Autowired PackagePlanRepository packages;
     @Autowired RestaurantSubscriptionRepository subscriptions;
+    @MockitoSpyBean CashbookReceiptQueryRepository receiptRepository;
 
     @AfterAll
     void dropOnlyOwnSchema() {
@@ -204,6 +213,157 @@ class CashbookQueryIntegrationTest {
         var before=counts(r);getJson(range(BASE+"summary"),r,PERMS,200);getJson(range(BASE+"entries"),r,PERMS,200);assertThat(counts(r)).isEqualTo(before);
     }
 
+    @Test void receiptPaymentsHandlesUnpaidPartialFullVoidedAndInvalidSources() throws Exception {
+        var r = fixture("VND", FEATURES);
+        jdbc.update("update restaurants set timezone='Asia/Ho_Chi_Minh' where id=?", r.getId());
+        var unpaid = receipt(r, "CONFIRMED", "RECEIPT", "VND");
+
+        var unpaidRes = getJson(BASE + "stock-receipts/" + unpaid + "/payments", r, PERMS, 200);
+        assertThat(unpaidRes.path("timezone").asText()).isEqualTo("Asia/Ho_Chi_Minh");
+        assertThat(unpaidRes.path("currencyCode").asText()).isEqualTo("VND");
+        assertThat(unpaidRes.at("/receipt/stockDocumentId").asText()).isEqualTo(unpaid.toString());
+        assertThat(unpaidRes.at("/receipt/currencyStatus").asText()).isEqualTo("KNOWN");
+        assertThat(unpaidRes.at("/receipt/linkedPostedExpenseCount").asLong()).isZero();
+        assertMoney(unpaidRes.path("receipt"), "totalCost", "600.00");
+        assertMoney(unpaidRes.path("receipt"), "recordedExpenseAmountAllTime", "0.00");
+        assertThat(unpaidRes.path("expenses")).isEmpty();
+
+        // Partial payments + voided payment
+        var first = createAt(r, "INGREDIENT_PURCHASE", "200.00", "VND", unpaid, "CASH", NOW.minusSeconds(3600));
+        var voidedCandidate = createAt(r, "INGREDIENT_PURCHASE", "150.00", "VND", unpaid, "TRANSFER", NOW.minusSeconds(1800));
+        voidExpense(r, UUID.fromString(voidedCandidate.path("id").asText()), voidedCandidate.path("version").asLong());
+        var second = createAt(r, "INGREDIENT_PURCHASE", "400.00", "VND", unpaid, "TRANSFER", NOW.minusSeconds(600));
+
+        var fullRes = getJson(BASE + "stock-receipts/" + unpaid + "/payments", r, PERMS, 200);
+        assertThat(fullRes.at("/receipt/linkedPostedExpenseCount").asLong()).isEqualTo(2);
+        assertMoney(fullRes.path("receipt"), "recordedExpenseAmountAllTime", "600.00");
+        var expenses = fullRes.path("expenses");
+        assertThat(expenses).hasSize(3);
+        // Ordered by expenseAt DESC: second (-600s), voided (-1800s), first (-3600s)
+        assertThat(expenses.get(0).path("id").asText()).isEqualTo(second.path("id").asText());
+        assertThat(expenses.get(0).path("status").asText()).isEqualTo("POSTED");
+        assertThat(expenses.get(1).path("id").asText()).isEqualTo(voidedCandidate.path("id").asText());
+        assertThat(expenses.get(1).path("status").asText()).isEqualTo("VOIDED");
+        assertThat(expenses.get(1).path("voidReason").asText()).isEqualTo("Test void");
+        assertThat(expenses.get(2).path("id").asText()).isEqualTo(first.path("id").asText());
+        assertThat(expenses.get(2).path("status").asText()).isEqualTo("POSTED");
+
+        // Error cases: DRAFT, ISSUE, unknown ID, cross-tenant ID
+        var draft = receipt(r, "DRAFT", "RECEIPT", "VND");
+        var issue = receipt(r, "CONFIRMED", "ISSUE", "VND");
+        var other = fixture("VND", FEATURES);
+        var foreign = receipt(other, "CONFIRMED", "RECEIPT", "VND");
+
+        assertThat(getJson(BASE + "stock-receipts/" + draft + "/payments", r, PERMS, 409).path("code").asText())
+            .isEqualTo("INVALID_STOCK_RECEIPT_LINK");
+        assertThat(getJson(BASE + "stock-receipts/" + issue + "/payments", r, PERMS, 409).path("code").asText())
+            .isEqualTo("INVALID_STOCK_RECEIPT_LINK");
+        assertThat(getJson(BASE + "stock-receipts/" + UUID.randomUUID() + "/payments", r, PERMS, 404).path("code").asText())
+            .isEqualTo("STOCK_DOCUMENT_NOT_FOUND");
+        assertThat(getJson(BASE + "stock-receipts/" + foreign + "/payments", r, PERMS, 404).path("code").asText())
+            .isEqualTo("STOCK_DOCUMENT_NOT_FOUND");
+    }
+
+    @Test void receiptPaymentsSupportsReceiptsOlderThan366DaysAndUnknownCurrency() throws Exception {
+        var r = fixture("VND", FEATURES);
+        Instant oldTime = NOW.minusSeconds(500L * 86400L);
+        var oldReceipt = receiptAt(r, "CONFIRMED", "RECEIPT", "VND", oldTime);
+        createAt(r, "INGREDIENT_PURCHASE", "250.00", "VND", oldReceipt, "CASH", oldTime.plusSeconds(3600));
+
+        var oldRes = getJson(BASE + "stock-receipts/" + oldReceipt + "/payments", r, PERMS, 200);
+        assertThat(oldRes.at("/receipt/linkedPostedExpenseCount").asLong()).isEqualTo(1);
+        assertMoney(oldRes.path("receipt"), "recordedExpenseAmountAllTime", "250.00");
+        assertThat(oldRes.path("expenses")).hasSize(1);
+
+        var unknown = receipt(r, "CONFIRMED", "RECEIPT", null);
+        createAt(r, "INGREDIENT_PURCHASE", "100.00", "VND", unknown, "CASH", NOW.minusSeconds(60));
+        var unknownRes = getJson(BASE + "stock-receipts/" + unknown + "/payments", r, PERMS, 200);
+        assertThat(unknownRes.at("/receipt/currencyStatus").asText()).isEqualTo("UNKNOWN");
+        assertThat(unknownRes.at("/receipt/currencyCode").isNull()).isTrue();
+        assertThat(unknownRes.at("/receipt/recordedExpenseAmountAllTime").isNull()).isTrue();
+        assertThat(unknownRes.at("/receipt/linkedPostedExpenseCount").asLong()).isEqualTo(1);
+        assertThat(unknownRes.path("expenses")).hasSize(1);
+    }
+
+    @Test void batchPaymentSummariesDeduplicatesFiltersSafelyUsesSingleQueryAndValidatesBounds() throws Exception {
+        var r = fixture("VND", FEATURES);
+        var other = fixture("VND", FEATURES);
+        var paid = receipt(r, "CONFIRMED", "RECEIPT", "VND");
+        var unknown = receipt(r, "CONFIRMED", "RECEIPT", null);
+        var draft = receipt(r, "DRAFT", "RECEIPT", "VND");
+        var issue = receipt(r, "CONFIRMED", "ISSUE", "VND");
+        var foreign = receipt(other, "CONFIRMED", "RECEIPT", "VND");
+        var missing = UUID.randomUUID();
+
+        var p1 = createAt(r, "INGREDIENT_PURCHASE", "250.00", "VND", paid, "CASH", NOW.minusSeconds(120));
+        var pVoid = createAt(r, "INGREDIENT_PURCHASE", "100.00", "VND", paid, "CASH", NOW.minusSeconds(60));
+        voidExpense(r, UUID.fromString(pVoid.path("id").asText()), pVoid.path("version").asLong());
+        createAt(r, "INGREDIENT_PURCHASE", "75.00", "VND", unknown, "CASH", NOW.minusSeconds(60));
+
+        // Empty query returns items=[] without querying repository
+        clearInvocations(receiptRepository);
+        var empty1 = getJson(BASE + "stock-receipts/payment-summaries", r, PERMS, 200);
+        assertThat(empty1.path("items")).isEmpty();
+        var empty2 = getJson(BASE + "stock-receipts/payment-summaries?stockDocumentIds=", r, PERMS, 200);
+        assertThat(empty2.path("items")).isEmpty();
+        verifyNoMoreInteractions(receiptRepository);
+
+        // Comma-separated with duplicates, non-receipt, draft, foreign, and missing IDs -> single aggregated query
+        clearInvocations(receiptRepository);
+        String csv = String.join(",", paid.toString(), unknown.toString(), paid.toString(),
+            draft.toString(), issue.toString(), foreign.toString(), missing.toString());
+        var batch = getJson(BASE + "stock-receipts/payment-summaries?stockDocumentIds=" + csv, r, PERMS, 200);
+        verify(receiptRepository, times(1)).findPaymentSummaries(any(), anyCollection());
+        verifyNoMoreInteractions(receiptRepository);
+        assertThat(batch.path("items")).hasSize(2);
+
+        Map<String, JsonNode> byId = new java.util.HashMap<>();
+        batch.path("items").forEach(item -> byId.put(item.path("stockDocumentId").asText(), item));
+        assertThat(byId).containsOnlyKeys(paid.toString(), unknown.toString());
+        assertThat(byId.get(paid.toString()).path("linkedPostedExpenseCount").asLong()).isEqualTo(1);
+        assertMoney(byId.get(paid.toString()), "recordedExpenseAmountAllTime", "250.00");
+        assertThat(byId.get(unknown.toString()).path("currencyStatus").asText()).isEqualTo("UNKNOWN");
+        assertThat(byId.get(unknown.toString()).path("recordedExpenseAmountAllTime").isNull()).isTrue();
+        assertThat(byId.get(unknown.toString()).path("linkedPostedExpenseCount").asLong()).isEqualTo(1);
+        assertThat(p1.path("status").asText()).isEqualTo("POSTED");
+
+        // Repeated query parameter style works too
+        var repeated = getJson(BASE + "stock-receipts/payment-summaries?stockDocumentIds=" + paid + "&stockDocumentIds=" + unknown, r, PERMS, 200);
+        assertThat(repeated.path("items")).hasSize(2);
+
+        // > 100 IDs and invalid UUID return 400 INVALID_CASHBOOK_FILTER
+        String over100 = java.util.stream.IntStream.range(0, 101).mapToObj(i -> UUID.randomUUID().toString())
+            .collect(java.util.stream.Collectors.joining(","));
+        assertThat(getJson(BASE + "stock-receipts/payment-summaries?stockDocumentIds=" + over100, r, PERMS, 400)
+            .path("code").asText()).isEqualTo("INVALID_CASHBOOK_FILTER");
+        assertThat(getJson(BASE + "stock-receipts/payment-summaries?stockDocumentIds=bad-uuid", r, PERMS, 400)
+            .path("code").asText()).isEqualTo("INVALID_CASHBOOK_FILTER");
+    }
+
+    @Test void receiptPaymentEndpointsEnforcePermissionsFeaturesAndRoles() throws Exception {
+        var r = fixture("VND", FEATURES);
+        var noDetail = fixture("VND", Set.of("INVENTORY_MANAGEMENT"));
+        var noInventory = fixture("VND", Set.of("DETAIL_REPORT"));
+        var rec = receipt(r, "CONFIRMED", "RECEIPT", "VND");
+
+        for (String path : List.of(
+            BASE + "stock-receipts/" + rec + "/payments",
+            BASE + "stock-receipts/payment-summaries?stockDocumentIds=" + rec
+        )) {
+            assertThat(mvc.perform(get(path)).andReturn().getResponse().getStatus()).isEqualTo(401);
+            getJson(path, r, Set.of("INVENTORY_VIEW"), 403);
+            getJson(path, r, Set.of("CASHBOOK_VIEW"), 403);
+            getJson(path, noDetail, PERMS, 403);
+            getJson(path, noInventory, PERMS, 403);
+            // SUPER_ADMIN (no restaurantId) rejected
+            var superAdmin = new CurrentUser(UUID.randomUUID(), null, "admin@test", "SUPER_ADMIN", PERMS);
+            var saAuth = new UsernamePasswordAuthenticationToken(superAdmin, null,
+                PERMS.stream().map(SimpleGrantedAuthority::new).toList());
+            assertThat(mvc.perform(get(path).with(authentication(saAuth))).andReturn().getResponse().getStatus())
+                .isEqualTo(403);
+        }
+    }
+
     private void assertMoney(JsonNode node,String field,String expected) {assertThat(node.path(field).decimalValue()).as(field).isEqualByComparingTo(expected);}
     private CurrentUser actor(Restaurant r,Set<String> permissions) {
         var found=jdbc.queryForList("select id from users where restaurant_id=? order by email limit 1",UUID.class,r.getId());UUID id;
@@ -211,15 +371,26 @@ class CashbookQueryIntegrationTest {
         else id=found.getFirst();return new CurrentUser(id,r.getId(),id+"@cashbook.test","OWNER",permissions);
     }
     private JsonNode create(Restaurant r,String category,String amount,String currency,UUID receipt,String method) throws Exception {
-        var body=new java.util.HashMap<String,Object>();body.put("categoryCode",category);body.put("amount",new BigDecimal(amount));body.put("currencyCode",currency);body.put("paymentMethod",method);body.put("expenseAt",NOW.minusSeconds(60).toString());if(receipt!=null)body.put("stockDocumentId",receipt);
+        return createAt(r,category,amount,currency,receipt,method,NOW.minusSeconds(60));
+    }
+    private JsonNode createAt(Restaurant r,String category,String amount,String currency,UUID receipt,String method,Instant expenseAt) throws Exception {
+        var body=new java.util.HashMap<String,Object>();body.put("categoryCode",category);body.put("amount",new BigDecimal(amount));body.put("currencyCode",currency);body.put("paymentMethod",method);body.put("expenseAt",expenseAt.toString());if(receipt!=null)body.put("stockDocumentId",receipt);
         var user=actor(r,PERMS);var auth=new UsernamePasswordAuthenticationToken(user,null,PERMS.stream().map(SimpleGrantedAuthority::new).toList());
         var response=mvc.perform(post(BASE+"expenses").with(authentication(auth)).header("Idempotency-Key",UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))).andReturn().getResponse();
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(201);return json.readTree(response.getContentAsString());
     }
+    private void voidExpense(Restaurant r,UUID expenseId,long expectedVersion) throws Exception {
+        var user=actor(r,PERMS);var auth=new UsernamePasswordAuthenticationToken(user,null,PERMS.stream().map(SimpleGrantedAuthority::new).toList());
+        var response=mvc.perform(post(BASE+"expenses/"+expenseId+"/void").with(authentication(auth)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("expectedVersion",expectedVersion,"reason","Test void")))).andReturn().getResponse();
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+    }
     private UUID receipt(Restaurant r,String status,String type,String currency) {
+        return receiptAt(r,status,type,currency,NOW);
+    }
+    private UUID receiptAt(Restaurant r,String status,String type,String currency,Instant confirmedAt) {
         var user=actor(r,PERMS);UUID w=UUID.randomUUID(),id=UUID.randomUUID();
-        jdbc.update("insert into warehouses(id,restaurant_id,code,name,created_at,updated_at) values(?,?,?,'Test warehouse',?,?)",w,r.getId(),w.toString(),timestamp(NOW),timestamp(NOW));
-        jdbc.update("insert into stock_documents(id,restaurant_id,warehouse_id,document_code,document_type,status,idempotency_key,creation_request_hash,total_cost,created_by,confirmed_by,confirmed_at,created_at,updated_at,currency_code) values(?,?,?,?,?,?,?, ?,600,?,?,?,?,?,?)",id,r.getId(),w,id.toString(),type,status,id.toString(),"a".repeat(64),user.userId(),"CONFIRMED".equals(status)?user.userId():null,"CONFIRMED".equals(status)?timestamp(NOW):null,timestamp(NOW),timestamp(NOW),currency);return id;
+        jdbc.update("insert into warehouses(id,restaurant_id,code,name,created_at,updated_at) values(?,?,?,'Test warehouse',?,?)",w,r.getId(),w.toString(),timestamp(confirmedAt),timestamp(confirmedAt));
+        jdbc.update("insert into stock_documents(id,restaurant_id,warehouse_id,document_code,document_type,status,idempotency_key,creation_request_hash,total_cost,created_by,confirmed_by,confirmed_at,created_at,updated_at,currency_code) values(?,?,?,?,?,?,?, ?,600,?,?,?,?,?,?)",id,r.getId(),w,id.toString(),type,status,id.toString(),"a".repeat(64),user.userId(),"CONFIRMED".equals(status)?user.userId():null,"CONFIRMED".equals(status)?timestamp(confirmedAt):null,timestamp(confirmedAt),timestamp(confirmedAt),currency);return id;
     }
     private Restaurant fixture(String currency, Set<String> features) {
         var restaurant = new Restaurant();

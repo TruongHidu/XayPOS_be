@@ -28,5 +28,22 @@ public class CashbookFilterPolicy {
         if(!allowed.contains(sort)||!Set.of("asc","desc").contains(direction)) throw bad("INVALID_CASHBOOK_SORT","Unsupported cashbook sort");
         return new Page(page,size,sort,direction);
     }
+    public List<UUID> stockDocumentIds(List<String> raw) {
+        if(raw==null||raw.isEmpty()) return List.of();
+        if(raw.size()==1&&(raw.getFirst()==null||raw.getFirst().isBlank())) return List.of();
+        var ids=new LinkedHashSet<UUID>();
+        int count=0;
+        for(String entry:raw) {
+            if(entry==null) throw bad("INVALID_CASHBOOK_FILTER","Invalid stockDocumentIds filter");
+            for(String part:entry.split(",",-1)) {
+                String trimmed=part.trim();
+                if(trimmed.isEmpty()) throw bad("INVALID_CASHBOOK_FILTER","stockDocumentIds contains an empty identifier");
+                if(++count>100) throw bad("INVALID_CASHBOOK_FILTER","stockDocumentIds cannot exceed 100 items");
+                try {ids.add(UUID.fromString(trimmed));}
+                catch(IllegalArgumentException ex) {throw bad("INVALID_CASHBOOK_FILTER","stockDocumentIds contains an invalid UUID");}
+            }
+        }
+        return List.copyOf(ids);
+    }
     private static BusinessException bad(String code,String message) {return new BusinessException(HttpStatus.BAD_REQUEST,code,message);}
 }

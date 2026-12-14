@@ -1,4 +1,5 @@
 package com.possaas.modules.cashbook.service;
+import com.possaas.common.exception.ConflictException;
 import com.possaas.common.exception.ResourceNotFoundException;
 import com.possaas.modules.cashbook.dto.*;
 import com.possaas.modules.cashbook.repository.*;
@@ -63,6 +64,23 @@ public class CashbookQueryService {
         var p=filters.page(page,"confirmedAt",Set.of("confirmedAt","documentCode","totalCost"));
         long count=receipts.count(c,request);
         return new CashbookEnvelope<>(c.meta("CONFIRMED_AT",null),new PageResponse<>(receipts.page(c,request,p),p.page(),p.size(),count,pages(count,p.size())));
+    }
+    public CashbookStockReceiptPaymentsResponse receiptPayments(UUID stockDocumentId) {
+        var a=access.read(true);
+        var ctx=ranges.restaurantContext(a.restaurant());
+        var found=receipts.findReceiptSummary(a.actor().restaurantId(),stockDocumentId)
+            .orElseThrow(()->new ResourceNotFoundException("STOCK_DOCUMENT_NOT_FOUND","Stock receipt not found"));
+        if(!"RECEIPT".equals(found.documentType())||!"CONFIRMED".equals(found.status()))
+            throw new ConflictException("INVALID_STOCK_RECEIPT_LINK","Only a confirmed receipt can be inspected");
+        var linked=expenses.listByStockDocument(a.actor().restaurantId(),stockDocumentId);
+        return new CashbookStockReceiptPaymentsResponse(ctx.timezone(),ctx.currencyCode(),found.receipt(),linked);
+    }
+    public CashbookStockReceiptPaymentSummariesResponse receiptPaymentSummaries(List<String> rawStockDocumentIds) {
+        var a=access.read(true);
+        var ctx=ranges.restaurantContext(a.restaurant());
+        var ids=filters.stockDocumentIds(rawStockDocumentIds);
+        var items=ids.isEmpty()?List.<CashbookStockReceiptResponse>of():receipts.findPaymentSummaries(a.actor().restaurantId(),ids);
+        return new CashbookStockReceiptPaymentSummariesResponse(ctx.timezone(),ctx.currencyCode(),items);
     }
     private CashbookQueryContext context(CashbookReadRequests.Filter request) {
         var a=access.read(false);
