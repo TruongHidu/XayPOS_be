@@ -256,11 +256,11 @@ class KitchenItemRejectionIntegrationTest {
 
         // Reference margin report excludes all 3 cancelled lines and counts only the 1 served line (50,000 sales / 20,000 cost)
         var margin = call(get("/api/v1/reports/reference-margin/summary")
-                        .param("from", "2026-10-20").param("to", "2026-10-20"),
+                        .param("fromDate", "2026-10-20").param("toDate", "2026-10-20"),
                 null, owner, "OWNER", OWNER_PERMS).expect(200);
-        assertThat(margin.body.path("completedOrderCount").asInt()).isEqualTo(1);
-        assertThat(margin.body.path("netSales").decimalValue()).isEqualByComparingTo("50000.00");
-        assertThat(margin.body.path("knownReferenceCost").decimalValue()).isEqualByComparingTo("20000.00");
+        assertThat(margin.body.at("/data/completedOrderCount").asInt()).isEqualTo(1);
+        assertThat(margin.body.at("/data/netSalesAmount").decimalValue()).isEqualByComparingTo("50000.00");
+        assertThat(margin.body.at("/data/coveredReferenceCostAmount").decimalValue()).isEqualByComparingTo("20000.00");
     }
 
     @Test
