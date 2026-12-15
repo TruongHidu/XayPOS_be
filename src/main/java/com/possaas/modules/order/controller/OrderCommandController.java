@@ -16,6 +16,7 @@ public class OrderCommandController {
     private final OrderCommandService command;
     private final OrderAppendService append;
     private final OrderItemTransitionService transitions;
+    private final OrderItemRejectionService rejections;
     private final OrderBulkItemTransitionService bulkTransitions;
     private final OrderCompletionService completion;
     @PostMapping @PreAuthorize("hasAuthority('ORDER_CREATE')")
@@ -60,6 +61,11 @@ public class OrderCommandController {
         return ok(transitions.transition(orderId,orderItemId,request.expectedOrderVersion(),
                 com.possaas.modules.order.entity.OrderItemStatus.PENDING,com.possaas.modules.order.entity.OrderItemStatus.COOKING,
                 "KITCHEN_START_COOKING","KITCHEN_DISPLAY",http.getRemoteAddr()));
+    }
+    @PostMapping("/{orderId}/items/{orderItemId}/reject") @PreAuthorize("hasAuthority('KITCHEN_REJECT_ITEM')")
+    public ResponseEntity<OrderResponse> rejectItem(@PathVariable UUID orderId,@PathVariable UUID orderItemId,
+            @Valid @RequestBody OrderRequests.RejectItem request,HttpServletRequest http) {
+        return ok(rejections.reject(orderId,orderItemId,request,http.getRemoteAddr()));
     }
     @PostMapping("/{orderId}/items/{orderItemId}/mark-ready") @PreAuthorize("hasAuthority('KITCHEN_MARK_READY')")
     public ResponseEntity<OrderResponse> markReady(@PathVariable UUID orderId,@PathVariable UUID orderItemId,

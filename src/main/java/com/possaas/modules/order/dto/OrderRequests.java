@@ -39,4 +39,9 @@ public final class OrderRequests {
                              @DecimalMin("0.001") @Digits(integer=9,fraction=3) BigDecimal quantity, @Size(max=2000) String note) {}
     public record Version(@NotNull @Min(0) Long expectedVersion) {}
     public record Cancel(@NotNull @Min(0) Long expectedVersion, @NotBlank @Size(max=1000) String reason) {}
+    public record RejectItem(@NotNull @Min(0) Long expectedOrderVersion, @NotBlank @Size(max=1000) String reason,
+                             Boolean markOutOfStock) {
+        public RejectItem(Long expectedOrderVersion, String reason) { this(expectedOrderVersion, reason, null); }
+        public boolean shouldMarkOutOfStock() { return Boolean.TRUE.equals(markOutOfStock); }
+    }
 }

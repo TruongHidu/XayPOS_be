@@ -160,6 +160,15 @@ public class OrderInventoryAllocationAdapter implements OrderInventoryAllocation
         balanceState(tenant, state.keys(), false, state.keys());
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public boolean isConsumed(UUID tenant, UUID orderId, UUID orderItemId) {
+        if (tenant == null || orderId == null || orderItemId == null) return false;
+        return allocations.findByRestaurantIdAndOrderIdAndOrderItemId(tenant, orderId, orderItemId)
+                .map(allocation -> allocation.getStatus() == InventoryAllocationStatus.CONSUMED)
+                .orElse(false);
+    }
+
     private State load(UUID tenant, UUID orderId, List<OrderItemInventoryAllocation> headers) {
         for (OrderItemInventoryAllocation header : headers)
             if (!tenant.equals(header.getRestaurantId()) || !orderId.equals(header.getOrderId()))

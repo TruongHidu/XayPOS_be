@@ -393,7 +393,7 @@
   "/api/v1/orders/{orderId}/items/{orderItemId}/cancel":
     "post":
       "operationId": "cancelOrderItem"
-      "description": "Application policy enforces the state-specific permission. Cancel PENDING only, preserve gross snapshot and exclude cancelled amount. Last live line cancellation cancels root. Terminal retry is no-op before stale-version check, after authorization. Requires JWT tenant context, ORDER_UPDATE (draft) or ORDER_CANCEL (confirmed) and ORDER_MANAGEMENT snapshot grant."
+      "description": "Application policy enforces the state-specific permission. Cancel PENDING or COOKING lines, preserve gross snapshot and exclude cancelled amount. Cancelling a PENDING line releases RESERVED inventory; cancelling a COOKING line keeps any CONSUMED inventory deduction as wastage. Last live line cancellation cancels root. Terminal retry is no-op before stale-version check, after authorization. Requires JWT tenant context, ORDER_UPDATE (draft) or ORDER_CANCEL (confirmed) and ORDER_MANAGEMENT snapshot grant."
       "security":
         -
           "BearerAuth": []

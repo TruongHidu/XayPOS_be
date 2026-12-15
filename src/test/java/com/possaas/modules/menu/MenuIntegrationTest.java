@@ -355,7 +355,7 @@ class MenuIntegrationTest {
     }
 
     @Test
-    void ownerCanFindAndGrantAvailabilityPermissionToKitchenWithoutMenuUpdate() throws Exception {
+    void ownerCanFindAndGrantAvailabilityPermissionWithoutMenuUpdateAndKitchenHasItByDefault() throws Exception {
         var item = createItem(null, null);
         jdbc.update("update restaurant_subscriptions set feature_snapshot=?::jsonb where restaurant_id=?",
                 json.writeValueAsString(new SubscriptionFeatureSnapshot(1, "PRO", List.of(
@@ -363,23 +363,32 @@ class MenuIntegrationTest {
                         new SubscriptionFeatureSnapshot.FeatureGrant("STAFF_MANAGEMENT", Map.of()),
                         new SubscriptionFeatureSnapshot.FeatureGrant("STAFF_PERMISSION", Map.of())), clock.instant()).toMap()),
                 owner.getRestaurantId());
+        var kitchen = new User();
+        kitchen.setRestaurantId(owner.getRestaurantId());
+        kitchen.setRoleId(roles.findByCodeAndRestaurantIdIsNull("KITCHEN").orElseThrow().getId());
+        kitchen.setName("Kitchen"); kitchen.setEmail(UUID.randomUUID() + "@availability.test");
+        kitchen.setPasswordHash("fixture-only"); kitchen = users.saveAndFlush(kitchen);
+        assertThat(permissions.getEffectivePermissionCodes(kitchen.getId()))
+                .contains("MENU_AVAILABILITY_UPDATE", "KITCHEN_REJECT_ITEM")
+                .doesNotContain("MENU_UPDATE");
+
         var staff = new User();
         staff.setRestaurantId(owner.getRestaurantId());
-        staff.setRoleId(roles.findByCodeAndRestaurantIdIsNull("KITCHEN").orElseThrow().getId());
-        staff.setName("Kitchen"); staff.setEmail(UUID.randomUUID() + "@availability.test");
+        staff.setRoleId(roles.findByCodeAndRestaurantIdIsNull("WAITER").orElseThrow().getId());
+        staff.setName("Waiter"); staff.setEmail(UUID.randomUUID() + "@availability.test");
         staff.setPasswordHash("fixture-only"); staff = users.saveAndFlush(staff);
         var defaults = permissions.getEffectivePermissionCodes(staff.getId());
         assertThat(defaults).doesNotContain("MENU_AVAILABILITY_UPDATE", "MENU_UPDATE");
         Set<String> permissionManagement = Set.of("STAFF_PERMISSION_MANAGE");
         var catalog = call(get("/api/v1/staff/permissions"), owner, permissionManagement);
         catalog.expect(200);
-        assertThat(catalog.body.findValuesAsText("code")).contains("MENU_AVAILABILITY_UPDATE");
+        assertThat(catalog.body.findValuesAsText("code")).contains("MENU_AVAILABILITY_UPDATE", "KITCHEN_REJECT_ITEM");
         var assigned = call(put("/api/v1/staff/" + staff.getId() + "/permissions")
                 .content("{\"grants\":[\"MENU_AVAILABILITY_UPDATE\",\"MENU_VIEW\"],\"denies\":[]}"), owner, permissionManagement);
         assigned.expect(200);
         var granted = permissions.getEffectivePermissionCodes(staff.getId());
         assertThat(granted).contains("MENU_AVAILABILITY_UPDATE", "MENU_VIEW").doesNotContain("MENU_UPDATE");
-        String token = tokens.createAccessToken(new CurrentUser(staff.getId(), staff.getRestaurantId(), staff.getEmail(), "KITCHEN", granted));
+        String token = tokens.createAccessToken(new CurrentUser(staff.getId(), staff.getRestaurantId(), staff.getEmail(), "WAITER", granted));
         var response = mvc.perform(patch(path(item) + "/availability").contentType(MediaType.APPLICATION_JSON)
                 .header("Authorization", "Bearer " + token)
                 .content("{\"availabilityStatus\":\"OUT_OF_STOCK\",\"expectedVersion\":0}")).andReturn().getResponse();

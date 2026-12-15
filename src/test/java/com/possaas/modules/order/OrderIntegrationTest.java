@@ -435,16 +435,24 @@ class OrderIntegrationTest {
         assertThat(response.getHeader("Access-Control-Expose-Headers")).contains("Idempotency-Replayed");
         assertThat(mvc.perform(options(ORDERS).header("Origin","https://untrusted.example").header("Access-Control-Request-Method","POST")).andReturn().getResponse().getStatus()).isEqualTo(403);
     }
-    @Test void pendingLineCanBeCancelledWithoutVoidingAnotherCookingLine() throws Exception {
-        var request=body(false); request.put("items",List.of(lineRequest(f.item.getId(),"1",null),lineRequest(f.item.getId(),"1","second")));
+    @Test void pendingLineCanBeCancelledWithoutVoidingAnotherCookingLineAndReadyLineIsBlocked() throws Exception {
+        var request=body(false); request.put("items",List.of(lineRequest(f.item.getId(),"1",null),lineRequest(f.item.getId(),"1","second"),lineRequest(f.item.getId(),"1","third")));
         var order=postCreate(request,key()); order.expect(201);
         var confirmed=call(post(path(order)+"/confirm"),Map.of("expectedVersion",order.version()));
         UUID cooking=UUID.fromString(order.body.path("items").get(1).path("id").asText());
+        UUID ready=UUID.fromString(order.body.path("items").get(2).path("id").asText());
         jdbc.update("update order_items set status='COOKING' where id=?",cooking);
+        jdbc.update("update order_items set status='READY' where id=?",ready);
         var cancelled=call(post(path(order)+"/items/"+order.lineId()+"/cancel"),Map.of("expectedVersion",confirmed.version(),"reason","void pending")); cancelled.expect(200);
         assertThat(cancelled.body.path("items").get(1).path("status").asText()).isEqualTo("COOKING");
         assertThat(cancelled.body.path("status").asText()).isEqualTo("PREPARING");
-        call(post(path(order)+"/items/"+cooking+"/cancel"),Map.of("expectedVersion",cancelled.version(),"reason","not allowed")).error(409,"ORDER_ITEM_NOT_EDITABLE");
+        call(post(path(order)+"/items/"+ready+"/cancel"),Map.of("expectedVersion",cancelled.version(),"reason","not allowed")).error(409,"ORDER_ITEM_NOT_EDITABLE");
+        var cancelledCooking=call(post(path(order)+"/items/"+cooking+"/cancel"),Map.of("expectedVersion",cancelled.version(),"reason","spoiled while cooking")); cancelledCooking.expect(200);
+        assertThat(cancelledCooking.body.path("items").get(1).path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(cancelledCooking.body.path("status").asText()).isEqualTo("READY");
+        var cookingHistory=history(cooking);
+        assertThat(cookingHistory.get(cookingHistory.size()-1).getFromStatus()).isEqualTo(OrderItemStatus.COOKING);
+        assertThat(cookingHistory.get(cookingHistory.size()-1).getToStatus()).isEqualTo(OrderItemStatus.CANCELLED);
     }
 
     @Test void absentNullAndExplicitDraftModesKeepLegacySemanticsAndHash() throws Exception {

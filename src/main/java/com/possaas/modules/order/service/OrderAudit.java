@@ -22,4 +22,10 @@ public class OrderAudit {
     public void record(CurrentUser actor,String action,Order order,Map<String,Object> before,List<OrderItem> lines,String ip) {
         audit.record(actor.restaurantId(),actor.userId(),action,"orders",order.getId(),before,snapshot(order,lines),ip);
     }
+    public void record(CurrentUser actor,String action,Order order,Map<String,Object> before,List<OrderItem> lines,
+            Map<String,Object> metadata,String ip) {
+        var after=snapshot(order,lines);
+        if(metadata!=null && !metadata.isEmpty()) after.putAll(metadata);
+        audit.record(actor.restaurantId(),actor.userId(),action,"orders",order.getId(),before,after,ip);
+    }
 }

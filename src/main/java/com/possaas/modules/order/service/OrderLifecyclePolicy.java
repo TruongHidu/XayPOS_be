@@ -38,6 +38,14 @@ public class OrderLifecyclePolicy {
     public void requirePending(OrderItem line) {
         if(line.getStatus()!=OrderItemStatus.PENDING) throw new ConflictException("ORDER_ITEM_NOT_EDITABLE","Only PENDING lines can be changed");
     }
+    public void requireCancellableLine(OrderItem line) {
+        if(line.getStatus()!=OrderItemStatus.PENDING && line.getStatus()!=OrderItemStatus.COOKING)
+            throw new ConflictException("ORDER_ITEM_NOT_EDITABLE","Only PENDING or COOKING lines can be cancelled");
+    }
+    public void requireConsumedCookingCancellationPermission(OrderItem line,boolean consumed,CurrentUser actor) {
+        if(line.getStatus()==OrderItemStatus.COOKING && consumed && !actor.hasPermission("ORDER_CANCEL"))
+            throw new AccessDeniedException("ORDER_CANCEL permission is required to cancel a cooking item whose inventory is already consumed");
+    }
     public void requireLineCancellationPermission(Order order,CurrentUser actor) {
         // confirmedAt remains set after cancellation, so idempotent retries keep the original authorization boundary.
         String required=order.getConfirmedAt()==null?"ORDER_UPDATE":"ORDER_CANCEL";

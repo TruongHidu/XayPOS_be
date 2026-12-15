@@ -17,6 +17,9 @@ public interface OrderInventoryAllocationCommand {
     /** Checks durable decisions, reservation details and ledger without changing historical data. */
     void validate(UUID tenant, UUID orderId, List<LineState> lines);
 
+    /** Returns true when the submitted order item has already consumed tracked inventory. */
+    boolean isConsumed(UUID tenant, UUID orderId, UUID orderItemId);
+
     record AcceptedItem(UUID orderItemId, UUID recipeSnapshotId, String snapshotStatus,
             BigDecimal orderQuantity, String orderUnit, List<Usage> usages, boolean directStock,
             UUID menuItemId, String itemName) {

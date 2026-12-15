@@ -109,6 +109,13 @@ class OrderBulkItemTransitionOpenApiTest {
             .path("post").path("description").asText()).contains(
                 "PENDING and COOKING become READY directly", "actual PENDING/COOKING -> READY",
                 "CONCURRENT_ORDER_UPDATE");
+        var reject = paths.path("/api/v1/orders/{orderId}/items/{orderItemId}/reject").path("post");
+        assertThat(reject.isMissingNode()).isFalse();
+        assertThat(reject.path("operationId").asText()).isEqualTo("rejectKitchenOrderItem");
+        assertThat(reject.path("x-permission").asText()).isEqualTo("KITCHEN_REJECT_ITEM");
+        assertThat(reject.path("x-feature").asText()).isEqualTo("KITCHEN_DISPLAY");
+        assertThat(reject.path("description").asText()).contains(
+                "KITCHEN_REJECT_ITEM", "MENU_AVAILABILITY_UPDATE", "ORDER_CANCEL", "ITEM_REJECTED");
     }
 
     @Test

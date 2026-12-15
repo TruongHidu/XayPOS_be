@@ -62,11 +62,15 @@ class FlywayCleanMigrationIntegrationTest {
 
             flyway.migrate();
 
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("54");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("55");
             assertThat(countTables(schema)).isEqualTo(49);
             assertThat(columnExists(schema, "packages", "purchasable")).isTrue();
             assertThat(indexExists(schema, "ix_packages_active_purchasable")).isTrue();
             assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM packages WHERE code = 'TRIAL' AND price_amount = 0 AND max_staff = 6 AND is_active = true AND purchasable = false)")).isTrue();
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM permissions WHERE code = 'KITCHEN_REJECT_ITEM' AND module = 'KITCHEN' AND is_active = true)")).isTrue();
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'KITCHEN' AND p.code = 'KITCHEN_REJECT_ITEM')")).isTrue();
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'KITCHEN' AND p.code = 'MENU_AVAILABILITY_UPDATE')")).isTrue();
+            assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'WAITER' AND p.code = 'KITCHEN_REJECT_ITEM')")).isFalse();
             assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM permissions WHERE code = 'STAFF_DELETE' AND module = 'STAFF' AND is_active = true)")).isTrue();
             assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'OWNER' AND p.code = 'STAFF_DELETE')")).isTrue();
             assertThat(queryBoolean(schema, "SELECT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE r.restaurant_id IS NULL AND r.is_system AND r.code = 'MANAGER' AND p.code = 'STAFF_DELETE')")).isFalse();

@@ -73,7 +73,8 @@ public class InventoryAllocationPolicy {
         boolean valid = switch (line.status()) {
             case "PENDING" -> allocation.getStatus() == InventoryAllocationStatus.RESERVED;
             case "COOKING", "READY", "SERVED" -> allocation.getStatus() == InventoryAllocationStatus.CONSUMED;
-            case "CANCELLED" -> allocation.getStatus() == InventoryAllocationStatus.RELEASED;
+            case "CANCELLED" -> allocation.getStatus() == InventoryAllocationStatus.RELEASED
+                    || allocation.getStatus() == InventoryAllocationStatus.CONSUMED;
             default -> false;
         };
         if (!valid && allocation.getStatus() != InventoryAllocationStatus.SKIPPED) throw transition();

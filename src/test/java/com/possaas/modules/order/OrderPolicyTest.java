@@ -136,6 +136,21 @@ class OrderPolicyTest {
         assertThatThrownBy(()->policy.requireCancellable(order,List.of(line))).isInstanceOf(BusinessException.class);
         line.setStatus(OrderItemStatus.PENDING); order.setPaidAmount(BigDecimal.ONE);
         assertThatThrownBy(()->policy.requireCancellable(order,List.of(line))).isInstanceOf(BusinessException.class);
+
+        line.setStatus(OrderItemStatus.PENDING); policy.requireCancellableLine(line);
+        line.setStatus(OrderItemStatus.COOKING); policy.requireCancellableLine(line);
+        for(var blocked:List.of(OrderItemStatus.READY,OrderItemStatus.SERVED)) {
+            line.setStatus(blocked);
+            assertThatThrownBy(()->policy.requireCancellableLine(line))
+                .isInstanceOfSatisfying(BusinessException.class,e->assertThat(e.getCode()).isEqualTo("ORDER_ITEM_NOT_EDITABLE"));
+        }
+        var kitchen=new CurrentUser(actor,tenant,"kitchen@example.test","KITCHEN",Set.of("KITCHEN_REJECT_ITEM"));
+        var manager=new CurrentUser(actor,tenant,"manager@example.test","MANAGER",Set.of("KITCHEN_REJECT_ITEM","ORDER_CANCEL"));
+        line.setStatus(OrderItemStatus.COOKING);
+        policy.requireConsumedCookingCancellationPermission(line,false,kitchen);
+        assertThatThrownBy(()->policy.requireConsumedCookingCancellationPermission(line,true,kitchen))
+            .isInstanceOf(AccessDeniedException.class);
+        policy.requireConsumedCookingCancellationPermission(line,true,manager);
     }
     @Test void fingerprintsNormalizeEquivalentRequestsAndIncludeActorAndPayload() {
         var normalize=new OrderRequestNormalizer(money); var idempotency=new OrderIdempotencyService(new ObjectMapper());

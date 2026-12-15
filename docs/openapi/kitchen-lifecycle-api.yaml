@@ -25,6 +25,33 @@ paths:
       parameters: [{$ref: '#/components/parameters/OrderId'}, {$ref: '#/components/parameters/OrderItemId'}]
       requestBody: {$ref: '#/components/requestBodies/OrderItemTransition'}
       responses: {'200': {$ref: '#/components/responses/OrderUpdated'}, '400': {$ref: '#/components/responses/BadRequest'}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}}
+  /api/v1/orders/{orderId}/items/{orderItemId}/reject:
+    post:
+      operationId: rejectKitchenOrderItem
+      summary: Reject a submitted PENDING or COOKING order item from kitchen
+      x-permission: KITCHEN_REJECT_ITEM
+      x-feature: KITCHEN_DISPLAY
+      description: >-
+        Requires effective KITCHEN_REJECT_ITEM and KITCHEN_DISPLAY snapshot entitlement.
+        When markOutOfStock is true, additionally requires MENU_AVAILABILITY_UPDATE and MENU_MANAGEMENT.
+        Applies to submitted unpaid orders with a PENDING or COOKING line; READY/SERVED lines return
+        409 ORDER_ITEM_NOT_EDITABLE and paid orders return 409 ORDER_HAS_FINANCIAL_OBLIGATIONS.
+        PENDING lines release RESERVED inventory; COOKING lines with CONSUMED tracked inventory keep
+        their immutable ledger deduction as wastage and additionally require ORDER_CANCEL.
+        Cancelling the last live line cancels the root order; otherwise root status is re-aggregated.
+        Records actual PENDING/COOKING -> CANCELLED history, KITCHEN_ITEM_REJECTED audit metadata,
+        and emits ORDER_CHANGED with ITEM_REJECTED and ITEM_CANCELLED to ORDERS and KITCHEN channels.
+        Retrying an already CANCELLED submitted line is a no-op after authorization and validation.
+      parameters: [{$ref: '#/components/parameters/OrderId'}, {$ref: '#/components/parameters/OrderItemId'}]
+      requestBody: {$ref: '#/components/requestBodies/KitchenRejectOrderItem'}
+      responses:
+        '200': {$ref: '#/components/responses/OrderUpdated'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/orders/{orderId}/items/{orderItemId}/mark-ready:
     post:
       operationId: markReady
@@ -199,6 +226,19 @@ components:
         application/json:
           schema: {type: object, required: [expectedOrderVersion], additionalProperties: false, properties: {expectedOrderVersion: {type: integer, format: int64, minimum: 0}}}
           example: {expectedOrderVersion: 7}
+    KitchenRejectOrderItem:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [expectedOrderVersion, reason]
+            additionalProperties: false
+            properties:
+              expectedOrderVersion: {type: integer, format: int64, minimum: 0}
+              reason: {type: string, minLength: 1, maxLength: 1000}
+              markOutOfStock: {type: boolean, default: false, nullable: true}
+          example: {expectedOrderVersion: 7, reason: "Hết nguyên liệu", markOutOfStock: true}
   responses:
     OrderUpdated:
       description: Current OrderResponse; use returned version. Actual mutation advances version once, no-op preserves it.

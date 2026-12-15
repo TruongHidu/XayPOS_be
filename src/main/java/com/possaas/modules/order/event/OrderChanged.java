@@ -9,7 +9,7 @@ public record OrderChanged(UUID eventId, UUID restaurantId, UUID orderId, long v
         OrderStatus status, UUID tableSessionId, Set<Change> changes, List<UUID> changedOrderItemIds,
         List<UUID> newKitchenItemIds, boolean kitchenRelevant) {
     public enum Change { CREATED, UPDATED, SUBMITTED, ITEMS_ADDED, ITEM_UPDATED, ITEM_CANCELLED,
-        ITEM_STATUS_CHANGED, CANCELLED, COMPLETED }
+        ITEM_REJECTED, ITEM_STATUS_CHANGED, CANCELLED, COMPLETED }
     public OrderChanged {
         Objects.requireNonNull(eventId); Objects.requireNonNull(restaurantId); Objects.requireNonNull(orderId);
         Objects.requireNonNull(occurredAt); Objects.requireNonNull(status);

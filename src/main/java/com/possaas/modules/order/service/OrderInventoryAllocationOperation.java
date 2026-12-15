@@ -70,4 +70,9 @@ public class OrderInventoryAllocationOperation {
         var submitted = lines.stream().filter(line -> line.getSentToKitchenAt() != null).map(OrderItem::getId).toList();
         if (!submitted.isEmpty()) inventory.release(actor, order.getId(), submitted, now, ip);
     }
+
+    public boolean isConsumed(Order order, OrderItem line) {
+        if (line.getSentToKitchenAt() == null) return false;
+        return inventory.isConsumed(order.getRestaurantId(), order.getId(), line.getId());
+    }
 }

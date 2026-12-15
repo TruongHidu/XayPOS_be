@@ -5,13 +5,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.possaas.common.exception.BusinessException;
 import com.possaas.modules.inventory.dto.StockDocumentRequests;
+import com.possaas.modules.inventory.entity.InventoryAllocationSkipReason;
 import com.possaas.modules.inventory.entity.InventoryBalance;
+import com.possaas.modules.inventory.entity.OrderItemInventoryAllocation;
 import com.possaas.modules.inventory.entity.StockDocumentType;
+import com.possaas.modules.inventory.service.InventoryAllocationPolicy;
 import com.possaas.modules.inventory.service.InventoryBalancePolicy;
 import com.possaas.modules.inventory.service.InventoryValidationPolicy;
 import com.possaas.modules.inventory.service.StockDocumentRequestHasher;
 import com.possaas.modules.inventory.service.StockDocumentValidationPolicy;
+import com.possaas.modules.order.application.port.OrderInventoryAllocationCommand.LineState;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -87,5 +92,32 @@ class InventoryPolicyTest {
 
         assertThat(hasher.hash(nullCost)).isNotEqualTo(hasher.hash(zeroCost));
         assertThat(hasher.hash(zeroCost)).isNotEqualTo(hasher.hash(allowedZero));
+    }
+
+    @Test
+    void cancelledOrderLineAcceptsReleasedConsumedAndSkippedAllocationsButRejectsReserved() {
+        var allocationPolicy = new InventoryAllocationPolicy();
+        UUID tenant = UUID.randomUUID(), orderId = UUID.randomUUID(), itemId = UUID.randomUUID();
+        UUID snapshotId = UUID.randomUUID(), warehouseId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-10-20T08:00:00Z");
+        var cancelled = new LineState(itemId, "CANCELLED", true, new BigDecimal("2.000"), "portion");
+
+        var reserved = new OrderItemInventoryAllocation(tenant, orderId, itemId, snapshotId,
+                new BigDecimal("2.000"), "portion", warehouseId, null, now);
+        assertThatThrownBy(() -> allocationPolicy.line(reserved, cancelled))
+                .isInstanceOf(BusinessException.class)
+                .extracting("code").isEqualTo("INVALID_INVENTORY_ALLOCATION_TRANSITION");
+
+        reserved.release(now);
+        allocationPolicy.line(reserved, cancelled);
+
+        var consumed = new OrderItemInventoryAllocation(tenant, orderId, itemId, snapshotId,
+                new BigDecimal("2.000"), "portion", warehouseId, null, now);
+        consumed.consume(now);
+        allocationPolicy.line(consumed, cancelled);
+
+        var skipped = new OrderItemInventoryAllocation(tenant, orderId, itemId, snapshotId,
+                new BigDecimal("2.000"), "portion", null, InventoryAllocationSkipReason.NO_TRACKED_INGREDIENTS, now);
+        allocationPolicy.line(skipped, cancelled);
     }
 }

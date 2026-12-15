@@ -38,6 +38,14 @@ class RealtimeExtensionTest {
         assertThat(wire.getValue().resourceVersion()).isEqualTo(7);
         assertThat(wire.getValue().payload()).containsOnlyKeys("orderStatus","tableSessionId","changes","changedOrderItemIds","newKitchenItemIds");
         assertThat(wire.getValue().payload().get("newKitchenItemIds")).isEqualTo(List.of(resource));
+
+        var rejected = new OrderChanged(UUID.randomUUID(),tenant,resource,8,now,OrderStatus.CONFIRMED,null,
+                Set.of(OrderChanged.Change.ITEM_REJECTED,OrderChanged.Change.ITEM_CANCELLED),List.of(resource),List.of(),true);
+        adapter.changed(rejected);
+        var rejectedWire = ArgumentCaptor.forClass(RealtimeEventEnvelope.class);
+        verify(dispatcher, times(2)).enqueue(eq(tenant),rejectedWire.capture(),eq(Set.of(RealtimeChannel.ORDERS,RealtimeChannel.KITCHEN)));
+        @SuppressWarnings("unchecked") var changes = (List<String>) rejectedWire.getValue().payload().get("changes");
+        assertThat(changes).containsExactlyInAnyOrder("ITEM_REJECTED","ITEM_CANCELLED");
     }
     @Test void draftOnlyInvalidatesOrderChannelAndPendingQrOnlyInvalidatesStaffRequests() {
         adapter.changed(order(false));
