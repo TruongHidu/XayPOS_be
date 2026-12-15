@@ -222,8 +222,8 @@ class KitchenItemRejectionIntegrationTest {
         assertThat(allocationStatus(order.line(1))).isEqualTo("CONSUMED");
         assertHistory(order.line(1), "COOKING", "CANCELLED", "Cháy thịt");
         String rejectAudit = jdbc.queryForObject(
-                "select new_values::text from audit_logs where restaurant_id=? and action_code='KITCHEN_ITEM_REJECTED' order by created_at desc limit 1",
-                String.class, restaurant.getId());
+                "select after_data::text from audit_logs where restaurant_id=? and action_code='KITCHEN_ITEM_REJECTED' and after_data->>'rejectedOrderItemId'=? order by created_at desc limit 1",
+                String.class, restaurant.getId(), order.line(1).toString());
         assertThat(rejectAudit).contains("\"inventoryConsumed\": true").contains("\"fromStatus\": \"COOKING\"");
 
         // Manager/Owner cancels COOKING tracked (CONSUMED) via /cancel -> 200, keeps CONSUMED
@@ -343,9 +343,9 @@ class KitchenItemRejectionIntegrationTest {
                 Map.of("expectedOrderVersion", order.version(), "reason", "already served"),
                 kitchenStaff, "KITCHEN", KITCHEN_PERMS).error(409, "ORDER_ITEM_NOT_EDITABLE");
 
-        // Partially paid order -> 409 ORDER_HAS_FINANCIAL_OBLIGATIONS
+        // Paid order -> 409 ORDER_HAS_FINANCIAL_OBLIGATIONS
         call(post(path(order) + "/payments").header("Idempotency-Key", UUID.randomUUID().toString()),
-                Map.of("expectedOrderVersion", order.version(), "paymentMethod", "CASH", "amount", new BigDecimal("10000.00")),
+                Map.of("expectedOrderVersion", order.version(), "paymentMethod", "CASH", "amount", order.body.path("totalAmount").decimalValue()),
                 owner, "OWNER", OWNER_PERMS).expect(201);
         order = call(get(path(order)), null, owner, "OWNER", OWNER_PERMS).expect(200);
         call(post(path(order) + "/items/" + order.line(2) + "/reject"),

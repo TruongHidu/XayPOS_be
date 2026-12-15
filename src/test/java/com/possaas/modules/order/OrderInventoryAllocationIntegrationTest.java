@@ -270,12 +270,16 @@ class OrderInventoryAllocationIntegrationTest {
         if(!route.equals("line")){cancel(result).expect(200);assertThat(events("ORDER_ITEM_INVENTORY_RELEASED")).isEqualTo(1);}
         assertInvariant();
     }
-    @Test void rootCancelReleasesEveryReservationAndCookingCannotBeCancelled() throws Exception {
+    @Test void rootCancelReleasesEveryReservationAndCookingLineCancelPreservesConsumptionWhileReadyCannotBeCancelled() throws Exception {
         stock("2000");var order=create(true,"3").expect(201);order=append(order,"2").expect(200);
         cancel(order).expect(200);balance(warehouse,"2000","0","2000");assertThat(events("ORDER_ITEM_INVENTORY_RELEASED")).isEqualTo(2);
         var other=create(true,"1").expect(201);var cooking=single(other,0,"start-cooking").expect(200);
-        call(post(path(other)+"/items/"+other.line(0)+"/cancel"),Map.of("expectedVersion",cooking.version(),"reason","cannot cancel cooking"),ORDER).expect(409);
-        assertThat(recipeUses()).isEqualTo(1);assertThat(allocation(other,0).body.path("status").asText()).isEqualTo("CONSUMED");assertInvariant();
+        cancel(cooking).expect(409);
+        call(post(path(other)+"/items/"+other.line(0)+"/cancel"),Map.of("expectedVersion",cooking.version(),"reason","cancel cooking"),ORDER).expect(200);
+        assertThat(recipeUses()).isEqualTo(1);assertThat(allocation(other,0).body.path("status").asText()).isEqualTo("CONSUMED");
+        var readyOrder=create(true,"1").expect(201);var ready=single(readyOrder,0,"start-cooking").expect(200);ready=single(ready,0,"mark-ready").expect(200);
+        call(post(path(readyOrder)+"/items/"+readyOrder.line(0)+"/cancel"),Map.of("expectedVersion",ready.version(),"reason","cannot cancel ready"),ORDER).expect(409);
+        assertThat(recipeUses()).isEqualTo(2);assertThat(allocation(readyOrder,0).body.path("status").asText()).isEqualTo("CONSUMED");assertInvariant();
     }
     @Test void defaultWarehouseChangesPinOldAllocationAndNewAppendUsesNewWarehouse() throws Exception {
         stock("1000");UUID firstWarehouse=warehouse;var first=create(true,"3").expect(201);
